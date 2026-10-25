@@ -35,7 +35,6 @@ Set-StrictMode -Version 1.0
 $ErrorActionPreference = 'Stop'
 
 $TestsRoot = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
-Write-Host "[run-suite diag] PSScriptRoot=$PSScriptRoot TestsRoot=$TestsRoot Location=$((Get-Location).Path)"
 
 . (Join-Path $TestsRoot 'Helpers/Clear-TestArtifacts.ps1')
 Clear-TestArtifacts -Root $TestsRoot
@@ -91,8 +90,9 @@ $r | Out-Host
 "__SUITE__ files=$($files.Count) passed=$($r.PassedCount) failed=$($r.FailedCount) skipped=$($r.SkippedCount)"
 exit $(if ($r.FailedCount -gt 0) { 1 } else { 0 })
 '@
-    $childFile = Join-Path $env:TEMP ("gtest-group-{0}.ps1" -f $g)
-    $listFile = Join-Path $env:TEMP ("gtest-group-{0}.files.txt" -f $g)
+    $tempRoot = if ($env:TEMP) { $env:TEMP } elseif ($env:TMPDIR) { $env:TMPDIR } else { [System.IO.Path]::GetTempPath() }
+    $childFile = Join-Path $tempRoot ("gtest-group-{0}.ps1" -f $g)
+    $listFile = Join-Path $tempRoot ("gtest-group-{0}.files.txt" -f $g)
     Set-Content -LiteralPath $childFile -Value $child -Encoding UTF8
     Set-Content -LiteralPath $listFile -Value $list -Encoding UTF8
 

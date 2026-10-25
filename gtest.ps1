@@ -213,16 +213,6 @@ if ($SelfTest) {
         Write-Host "[SELFTEST] suite: FAILED (run-suite.ps1 missing)" -ForegroundColor Red
         $failures += 'suite'
     } else {
-        # Diagnostics + bulletproof resolution (runner observed null Path on CI).
-        if (-not $scriptRoot) { $scriptRoot = $PSScriptRoot }
-        if (-not $scriptRoot) { $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path }
-        if (-not $scriptRoot) { $scriptRoot = (Get-Location).Path }
-        Write-Host "  [diag] scriptRoot=$scriptRoot PSScriptRoot=$PSScriptRoot"
-        $suiteRunner = Join-Path $scriptRoot 'run-suite.ps1'
-        Write-Host "  [diag] suiteRunner=$suiteRunner exists=$(Test-Path -LiteralPath $suiteRunner)"
-        $suiteDir = if ($suiteRunner) { Split-Path -Parent $suiteRunner } else { $scriptRoot }
-        $testsDir = if ($suiteDir) { Join-Path $suiteDir 'Tests' } else { Join-Path $scriptRoot 'Tests' }
-        Write-Host "  [diag] testsDir=$testsDir"
         $pwsh = if (Get-Command pwsh -ErrorAction SilentlyContinue) { (Get-Command pwsh).Source } else { 'powershell' }
         & $pwsh -NoProfile -NonInteractive -File $suiteRunner | Out-Host
         if ($LASTEXITCODE -ne 0) {
