@@ -28,10 +28,6 @@ Describe 'Build runtime flow' {
             '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
             '-File', $script:BuildTool, '-NonInteractive', '-LogLevel', 'Error'
         ) -WorkingDirectory $proj -RedirectStandardOutput $log -RedirectStandardError "$log.err" -Wait -PassThru -NoNewWindow
-        if ($proc.ExitCode -ne 0) {
-            Write-Host "---- gbuild stdout ----"; if (Test-Path $log) { Get-Content $log -Tail 20 | ForEach-Object { Write-Host $_ } }
-            Write-Host "---- gbuild stderr ----"; if (Test-Path "$log.err") { Get-Content "$log.err" -Tail 20 | ForEach-Object { Write-Host $_ } }
-        }
         $proc.ExitCode | Should -Be 0 -Because "gbuild should complete the full flow on a valid Node project"
         (Test-Path -LiteralPath $log) | Should -BeTrue
     }
