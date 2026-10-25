@@ -1,0 +1,212 @@
+name: _Tests CI
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - '**'
+      - '.github/workflows/gtest.yml'
+  pull_request:
+    branches: [ main, master ]
+    paths:
+      - '**'
+      - '.github/workflows/gtest.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    name: Self-test gates (parse / config / imports / locales / validation / suite)
+    runs-on: ubuntu-latest
+    steps:
+      # The harness exercises the _Build and _Sync tools, so they are checked
+      # out BESIDE this repository - the same layout a developer has on disk.
+      - name: Checkout this repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          path: _Tests
+
+      - name: Checkout the _Build tool
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          repository: ${{ github.repository_owner }}/_Build
+          path: _Build
+
+      - name: Checkout the _Sync tool
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          repository: ${{ github.repository_owner }}/_Sync
+          path: _Sync
+
+      - name: Setup PowerShell
+        uses: PowerShell/PowerShell-Action@v1
+        with:
+          version: '7.x'
+
+      - name: Install Pester
+        shell: pwsh
+        run: |
+          Set-PSRepository PSGallery -InstallationPolicy Trusted
+          Install-Module Pester -MinimumVersion 5.0.0 -Scope CurrentUser -Force -SkipPublisherCheck
+
+      - name: Run the gtest self-test gates
+        shell: pwsh
+        run: |
+          Set-Location _Tests
+          ./gtest.ps1 -SelfTest
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+  suite:
+    name: Harness Pester suite (per-tool isolation)
+    runs-on: ubuntu-latest
+    needs: gates
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          path: _Tests
+
+      - name: Checkout the _Build tool
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          repository: ${{ github.repository_owner }}/_Build
+          path: _Build
+
+      - name: Checkout the _Sync tool
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          repository: ${{ github.repository_owner }}/_Sync
+          path: _Sync
+
+      - name: Setup PowerShell
+        uses: PowerShell/PowerShell-Action@v1
+        with:
+          version: '7.x'
+
+      - name: Install Pester
+        shell: pwsh
+        run: |
+          Set-PSRepository PSGallery -InstallationPolicy Trusted
+          Install-Module Pester -MinimumVersion 5.0.0 -Scope CurrentUser -Force -SkipPublisherCheck
+
+      - name: Run the harness suite
+        # The suite runs each tool in its own child process: _Build and _Sync
+        # export the same command names into one global namespace, so a single
+        # session made the result order-dependent.
+        shell: pwsh
+        run: |
+          Set-Location _Tests
+          ./run-tests.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+  validation:
+    name: Source validation (parser + tokenizer based)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          path: _Tests
+
+      - name: Checkout the _Build tool
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          repository: ${{ github.repository_owner }}/_Build
+          path: _Build
+
+      - name: Checkout the _Sync tool
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          repository: ${{ github.repository_owner }}/_Sync
+          path: _Sync
+
+      - name: Setup PowerShell
+        uses: PowerShell/PowerShell-Action@v1
+        with:
+          version: '7.x'
+
+      - name: Run the source validation gate
+        # Validates the harness AND both sibling tools. Each root is scanned
+        # separately (OR of exit codes): a correctness failure in any root
+        # fails the gate; convention findings stay advisory.
+        shell: pwsh
+        run: |
+          Set-Location _Tests
+          $fail = 0
+          foreach ($root in @('.', '../_Build', '../_Sync')) {
+            Write-Host "=== Validating $root ==="
+            ./run-validation.ps1 -ProjectRoot $root
+            if ($LASTEXITCODE -ne 0) { $fail++ }
+          }
+          ./_validate-verbs.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ($fail -ne 0) { exit 1 }
+
+  syntax:
+    name: Syntax check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          path: _Tests
+
+      - name: Setup PowerShell
+        uses: PowerShell/PowerShell-Action@v1
+        with:
+          version: '7.x'
+
+      - name: Syntax check all scripts
+        shell: pwsh
+        run: |
+          Set-Location _Tests
+          ./gtest.ps1 -SyntaxCheck
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+  analyzer:
+    name: PSScriptAnalyzer
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          path: _Tests
+
+      - name: Setup PowerShell
+        uses: PowerShell/PowerShell-Action@v1
+        with:
+          version: '7.x'
+
+      - name: Install PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Set-PSRepository PSGallery -InstallationPolicy Trusted
+          Install-Module PSScriptAnalyzer -Scope CurrentUser -Force -SkipPublisherCheck
+
+      - name: Run PSScriptAnalyzer (Error-only)
+        shell: pwsh
+        run: |
+          $root = (Get-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE '_Tests')).FullName
+          $files = Get-ChildItem -Path $root -Recurse -Include '*.psm1', '*.ps1' -File
+          $count = 0
+          foreach ($f in $files) {
+            Invoke-ScriptAnalyzer -Path $f.FullName -ErrorAction SilentlyContinue |
+              Where-Object Severity -eq 'Error' | ForEach-Object {
+                Write-Error "$($_.ScriptName):$($_.Line): $($_.Message)"
+                $count++
+              }
+          }
+          if ($count -gt 0) { exit 1 }

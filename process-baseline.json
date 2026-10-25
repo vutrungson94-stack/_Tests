@@ -1,0 +1,9 @@
+{
+  "description": "Tests process baseline",
+  "generatedAtUtc": "2026-10-23T00:00:00+07:00",
+  "adoptionFloor": {
+    "orphanModules": { "minAdoption": 1.0, "metric": "psm1 files not referenced anywhere else" },
+    "duplicateFunctions": { "minAdoption": 1.0, "metric": "function names defined in more than one file" },
+    "hardcodedPaths": { "minAdoption": 1.0, "metric": "files constructing a path with a backslash separator" }
+  }
+}

@@ -1,0 +1,13 @@
+# _Tests runtime artifacts
+.gbuild/
+.gbuildcache/
+build-reports/
+logs/
+TestResults/
+*.log
+
+node_modules/
+bin/
+obj/
+publish-output/
+*.tmp

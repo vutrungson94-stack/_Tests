@@ -1,0 +1,80 @@
+{
+  "project": {
+    "gitignorePatterns": [
+      "_Build/",
+      "_Sync/",
+      "_Tests/",
+      "node_modules/",
+      "bin/",
+      "obj/",
+      "publish-output/",
+      "build-reports/",
+      "logs/",
+      "TestResults/",
+      "*.log",
+      "*.tmp"
+    ]
+  },
+  "security": {
+    "enabled": true,
+    "blockOnMatch": true,
+    "secretPatterns": [
+      "(?i)(sk-or-v1-[a-z0-9]{32,})",
+      "(?i)(ghp_[a-z0-9]{36})",
+      "(?i)(gho_[a-z0-9]{36})",
+      "(?i)(ghu_[a-z0-9]{36})",
+      "(?i)(ghs_[a-z0-9]{36})",
+      "(?i)(ghr_[a-z0-9]{36})",
+      "(?i)(npm_[a-z0-9]{36})",
+      "(?i)(token\\s*[=:]\\s*[a-zA-Z0-9]{20,})",
+      "(?i)(password\\s*[=:]\\s*\\S+)"
+    ],
+    "sensitivePatterns": [
+      "(?i)\\.pem$",
+      "(?i)\\.key$",
+      "(?i)\\.p12$",
+      "(?i)\\.pfx$",
+      "(?i)\\.env$",
+      "(?i)\\.npmrc$",
+      "(?i)\\.netrc$"
+    ]
+  },
+  "telemetry": {
+    "enabled": true,
+    "anonymousOnly": true,
+    "prometheus": {
+      "enabled": false,
+      "port": 9091,
+      "bindAddress": "127.0.0.1",
+      "altPorts": [9092, 9093],
+      "metricsPath": "/metrics/"
+    },
+    "otel": {
+      "enabled": false,
+      "endpoint": "${env:OTEL_EXPORTER_OTLP_ENDPOINT}",
+      "metricsPath": "/v1/metrics",
+      "tracesPath": "/v1/traces",
+      "jsonDepth": 10
+    }
+  },
+  "supplyChain": {
+    "enabled": true,
+    "format": "cyclonedx",
+    "outputDir": "build-reports",
+    "sbomName": "gtest-sbom.json",
+    "policy": {
+      "enabled": true,
+      "allowList": [],
+      "denyList": [],
+      "enforcement": "block"
+    },
+    "provenance": {
+      "enabled": true
+    }
+  },
+  "plugins": {
+    "enabled": true,
+    "enabledPlugins": [],
+    "disabledPlugins": []
+  }
+}

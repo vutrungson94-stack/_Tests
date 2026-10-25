@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "gtest.config.json",
+  "description": "Schema for the _Tests harness configuration. gtest.ps1 self-test gate 2 reads this file and fails when the config is missing one of these sections.",
+  "type": "object",
+  "additionalProperties": false,
+
+  "project": {
+    "description": "gitignore patterns gtest auto-appends to a real project's .gitignore",
+    "type": "object",
+    "required": ["gitignorePatterns"],
+    "properties": {
+      "gitignorePatterns": { "type": "array", "items": { "type": "string" } }
+    }
+  },
+
+  "security": {
+    "description": "secret scanner applied to everything the harness touches",
+    "type": "object",
+    "required": ["enabled", "blockOnMatch", "secretPatterns", "sensitivePatterns"],
+    "properties": {
+      "enabled": { "type": "boolean" },
+      "blockOnMatch": { "type": "boolean" },
+      "secretPatterns": { "type": "array", "items": { "type": "string" } },
+      "sensitivePatterns": { "type": "array", "items": { "type": "string" } }
+    }
+  },
+
+  "telemetry": {
+    "description": "opt-in metrics exporters; both start disabled",
+    "type": "object",
+    "required": ["enabled", "anonymousOnly", "prometheus", "otel"],
+    "properties": {
+      "enabled": { "type": "boolean" },
+      "anonymousOnly": { "type": "boolean" },
+      "prometheus": { "type": "object" },
+      "otel": { "type": "object" }
+    }
+  },
+
+  "supplyChain": {
+    "description": "SBOM generation (CycloneDX) with allow/deny policy",
+    "type": "object",
+    "required": ["enabled", "format", "outputDir", "sbomName", "policy", "provenance"],
+    "properties": {
+      "enabled": { "type": "boolean" },
+      "format": { "type": "string", "enum": ["cyclonedx", "spdx"] },
+      "outputDir": { "type": "string" },
+      "sbomName": { "type": "string" },
+      "policy": {
+        "type": "object",
+        "required": ["enabled", "allowList", "denyList", "enforcement"],
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "allowList": { "type": "array", "items": { "type": "string" } },
+          "denyList": { "type": "array", "items": { "type": "string" } },
+          "enforcement": { "type": "string", "enum": ["block", "warn"] }
+        }
+      },
+      "provenance": {
+        "type": "object",
+        "required": ["enabled"],
+        "properties": { "enabled": { "type": "boolean" } }
+      }
+    }
+  },
+
+  "plugins": {
+    "description": "plugin SDK registrars allowed to load",
+    "type": "object",
+    "required": ["enabled", "enabledPlugins", "disabledPlugins"],
+    "properties": {
+      "enabled": { "type": "boolean" },
+      "enabledPlugins": { "type": "array", "items": { "type": "string" } },
+      "disabledPlugins": { "type": "array", "items": { "type": "string" } }
+    }
+  }
+}
