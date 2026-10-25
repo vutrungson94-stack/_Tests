@@ -35,6 +35,7 @@ Set-StrictMode -Version 1.0
 $ErrorActionPreference = 'Stop'
 
 $TestsRoot = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
+Write-Host "[run-suite diag] PSScriptRoot=$PSScriptRoot TestsRoot=$TestsRoot Location=$((Get-Location).Path)"
 
 . (Join-Path $TestsRoot 'Helpers/Clear-TestArtifacts.ps1')
 Clear-TestArtifacts -Root $TestsRoot
