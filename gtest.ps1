@@ -186,8 +186,9 @@ if ($SelfTest) {
         # Validate the harness AND both sibling tools. Each root is run in its
         # own invocation (OR of exit codes): a correctness failure in any root
         # fails the gate; convention findings stay advisory.
+        $sr = if ($scriptRoot) { $scriptRoot } elseif ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
         $validationFail = 0
-        foreach ($root in @($scriptRoot, (Join-Path (Split-Path -Parent $scriptRoot) '_Build'), (Join-Path (Split-Path -Parent $scriptRoot) '_Sync'))) {
+        foreach ($root in @($sr, (Join-Path (Split-Path -Parent $sr) '_Build'), (Join-Path (Split-Path -Parent $sr) '_Sync'))) {
             if (-not (Test-Path -LiteralPath $root)) { continue }
             Write-Host "  -- root: $root"
             & $validationRunner -ProjectRoot $root | Out-Host
@@ -212,7 +213,12 @@ if ($SelfTest) {
         Write-Host "[SELFTEST] suite: FAILED (run-suite.ps1 missing)" -ForegroundColor Red
         $failures += 'suite'
     } else {
-        & $suiteRunner -Path @((Join-Path $scriptRoot 'Tests')) | Out-Host
+        # Resolve the tests directory from the suite runner's own location so
+        # the gate does not depend on $scriptRoot surviving the validation
+        # gate (it was observed to be null on the GitHub runner).
+        $suiteDir = Split-Path -Parent $suiteRunner
+        $testsDir = Join-Path $suiteDir 'Tests'
+        & $suiteRunner -Path $testsDir | Out-Host
         if ($LASTEXITCODE -ne 0) {
             Write-Host "[SELFTEST] suite: FAILED" -ForegroundColor Red
             $failures += 'suite'
