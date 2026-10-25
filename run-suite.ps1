@@ -36,7 +36,7 @@ $ErrorActionPreference = 'Stop'
 
 $TestsRoot = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
 
-. (Join-Path $PSScriptRoot 'Helpers/Clear-TestArtifacts.ps1')
+. (Join-Path $TestsRoot 'Helpers/Clear-TestArtifacts.ps1')
 Clear-TestArtifacts -Root $TestsRoot
 Clear-TestArtifacts -Root (Split-Path $TestsRoot -Parent)
 if (-not $Path) { $Path = @((Join-Path $TestsRoot 'Tests')) }
