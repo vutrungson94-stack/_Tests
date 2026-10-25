@@ -43,10 +43,9 @@ jobs:
           repository: ${{ github.repository_owner }}/_Sync
           path: _Sync
 
-      - name: Setup PowerShell
-        uses: PowerShell/PowerShell-Action@v1
-        with:
-          version: '7.x'
+      # PowerShell 7 (pwsh) ships pre-installed on ubuntu-latest runners, so no
+      # separate setup action is required (PowerShell/PowerShell-Action is
+      # deprecated and no longer resolvable).
 
       - name: Install Pester
         shell: pwsh
@@ -86,10 +85,9 @@ jobs:
           repository: ${{ github.repository_owner }}/_Sync
           path: _Sync
 
-      - name: Setup PowerShell
-        uses: PowerShell/PowerShell-Action@v1
-        with:
-          version: '7.x'
+      # PowerShell 7 (pwsh) ships pre-installed on ubuntu-latest runners, so no
+      # separate setup action is required (PowerShell/PowerShell-Action is
+      # deprecated and no longer resolvable).
 
       - name: Install Pester
         shell: pwsh
@@ -131,10 +129,9 @@ jobs:
           repository: ${{ github.repository_owner }}/_Sync
           path: _Sync
 
-      - name: Setup PowerShell
-        uses: PowerShell/PowerShell-Action@v1
-        with:
-          version: '7.x'
+      # PowerShell 7 (pwsh) ships pre-installed on ubuntu-latest runners, so no
+      # separate setup action is required (PowerShell/PowerShell-Action is
+      # deprecated and no longer resolvable).
 
       - name: Run the source validation gate
         # Validates the harness AND both sibling tools. Each root is scanned
@@ -163,10 +160,9 @@ jobs:
           fetch-depth: 0
           path: _Tests
 
-      - name: Setup PowerShell
-        uses: PowerShell/PowerShell-Action@v1
-        with:
-          version: '7.x'
+      # PowerShell 7 (pwsh) ships pre-installed on ubuntu-latest runners, so no
+      # separate setup action is required (PowerShell/PowerShell-Action is
+      # deprecated and no longer resolvable).
 
       - name: Syntax check all scripts
         shell: pwsh
@@ -185,10 +181,9 @@ jobs:
           fetch-depth: 0
           path: _Tests
 
-      - name: Setup PowerShell
-        uses: PowerShell/PowerShell-Action@v1
-        with:
-          version: '7.x'
+      # PowerShell 7 (pwsh) ships pre-installed on ubuntu-latest runners, so no
+      # separate setup action is required (PowerShell/PowerShell-Action is
+      # deprecated and no longer resolvable).
 
       - name: Install PSScriptAnalyzer
         shell: pwsh
