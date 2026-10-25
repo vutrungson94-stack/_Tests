@@ -223,7 +223,7 @@ if ($SelfTest) {
         $suiteDir = if ($suiteRunner) { Split-Path -Parent $suiteRunner } else { $scriptRoot }
         $testsDir = if ($suiteDir) { Join-Path $suiteDir 'Tests' } else { Join-Path $scriptRoot 'Tests' }
         Write-Host "  [diag] testsDir=$testsDir"
-        & $suiteRunner -Path $testsDir | Out-Host
+        & $suiteRunner | Out-Host
         if ($LASTEXITCODE -ne 0) {
             Write-Host "[SELFTEST] suite: FAILED" -ForegroundColor Red
             $failures += 'suite'
