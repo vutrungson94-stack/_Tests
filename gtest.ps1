@@ -213,11 +213,16 @@ if ($SelfTest) {
         Write-Host "[SELFTEST] suite: FAILED (run-suite.ps1 missing)" -ForegroundColor Red
         $failures += 'suite'
     } else {
-        # Resolve the tests directory from the suite runner's own location so
-        # the gate does not depend on $scriptRoot surviving the validation
-        # gate (it was observed to be null on the GitHub runner).
-        $suiteDir = Split-Path -Parent $suiteRunner
-        $testsDir = Join-Path $suiteDir 'Tests'
+        # Diagnostics + bulletproof resolution (runner observed null Path on CI).
+        if (-not $scriptRoot) { $scriptRoot = $PSScriptRoot }
+        if (-not $scriptRoot) { $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path }
+        if (-not $scriptRoot) { $scriptRoot = (Get-Location).Path }
+        Write-Host "  [diag] scriptRoot=$scriptRoot PSScriptRoot=$PSScriptRoot"
+        $suiteRunner = Join-Path $scriptRoot 'run-suite.ps1'
+        Write-Host "  [diag] suiteRunner=$suiteRunner exists=$(Test-Path -LiteralPath $suiteRunner)"
+        $suiteDir = if ($suiteRunner) { Split-Path -Parent $suiteRunner } else { $scriptRoot }
+        $testsDir = if ($suiteDir) { Join-Path $suiteDir 'Tests' } else { Join-Path $scriptRoot 'Tests' }
+        Write-Host "  [diag] testsDir=$testsDir"
         & $suiteRunner -Path $testsDir | Out-Host
         if ($LASTEXITCODE -ne 0) {
             Write-Host "[SELFTEST] suite: FAILED" -ForegroundColor Red
