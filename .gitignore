@@ -1,4 +1,4 @@
-# _Tests runtime artifacts
+﻿# _Tests runtime artifacts
 .gbuild/
 .gbuildcache/
 build-reports/
@@ -11,3 +11,12 @@ bin/
 obj/
 publish-output/
 *.tmp
+
+# --- added by gsync security gate ---
+# === SECURITY ===
+ssh_id
+*.pfx
+.env
+.vs/
+*.apk
+*.aab

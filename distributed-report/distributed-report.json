@@ -1,0 +1,39 @@
+{
+  "GeneratedAt": "2026-10-19T14:02:25.7479647+07:00",
+  "Total": 2,
+  "Success": 2,
+  "Failed": 0,
+  "TotalDurationSeconds": 0.1,
+  "Hosts": [
+    {
+      "Host": "h1",
+      "Total": 1,
+      "Success": 1,
+      "Failed": 0,
+      "Duration": 0.05
+    },
+    {
+      "Host": "h2",
+      "Total": 1,
+      "Success": 1,
+      "Failed": 0,
+      "Duration": 0.04
+    }
+  ],
+  "Tasks": [
+    {
+      "Task": "a",
+      "Host": "h1",
+      "Success": true,
+      "Duration": 0.05,
+      "Error": null
+    },
+    {
+      "Task": "b",
+      "Host": "h2",
+      "Success": true,
+      "Duration": 0.04,
+      "Error": null
+    }
+  ]
+}

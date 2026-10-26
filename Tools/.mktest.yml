@@ -1,0 +1,306 @@
+# MkTest Configuration File
+# Place this in your project root or any parent directory
+# All paths are relative to the config file location
+
+# Project detection markers (order matters - first match wins)
+projectMarkers:
+  - .git
+  - package.json
+  - "*.sln"
+  - "*.csproj"
+  - pom.xml
+  - build.gradle
+  - build.gradle.kts
+  - pubspec.yaml
+  - pyproject.toml
+  - setup.py
+  - Cargo.toml
+  - go.mod
+  - CMakeLists.txt
+  - Makefile
+  - composer.json
+  - Gemfile
+  - requirements.txt
+
+# Build/output directories to exclude from project root detection
+buildDirectories:
+  - _Build
+  - build
+  - Build
+  - dist
+  - bin
+  - obj
+  - publish
+  - out
+  - output
+  - Tools
+  - tools
+  - src
+  - Src
+  - _Tests
+  - test
+  - tests
+
+# File blacklist patterns (glob patterns)
+blacklistPatterns:
+  - "*.cache"
+  - "*.lock"
+  - "*.tmp"
+  - "*.temp"
+  - "*.bak"
+  - "*.backup"
+  - "*.swp"
+  - "*.log"
+  - "*.logs"
+  - "*.trace"
+  - "*.dll"
+  - "*.exe"
+  - "*.pdb"
+  - "*.nupkg"
+  - "package-lock.json"
+  - "yarn.lock"
+  - "pnpm-lock.yaml"
+  - "settings.json"
+  - "Tester.ps1"
+  - "gbuild.ps1"
+  - "MkTest.ps1"
+  - "*.Tests.*"
+  - "*.test.*"
+  - "*_test.*"
+  - "*.spec.*"
+  - "*_spec.*"
+
+# Directory blacklist patterns (regex)
+blacklistDirectories:
+  - "[\\/](\\.git|\\.vs|\\.vscode|\\.idea|node_modules|bin|obj|logs|cache|temp|tmp|dist|build|publish|_Tests|test-results|coverage|\\.next|\\.nuxt|target)[\\/]"
+  - "[\\/](vendor|bower_components|node_modules)[\\/]"
+  - "[\\/](\\.angular|\\.vscode-server)[\\/]"
+  - "[\\/](__pycache__|\\.mypy_cache|\\.pytest_cache)[\\/]"
+  - "[\\/](\\.gradle|\\.mvn)[\\/]"
+  - "[\\/](\\.cargo|target)[\\/]"
+  - "[\\/](_build|build|dist|out|output)[\\/]"
+
+# Language configurations
+languages:
+  PowerShell:
+    extensions:
+      - .ps1
+      - .psm1
+    testFramework: Pester
+    testExtension: .Tests.ps1
+    defaultTemplate: default
+    analyzer: builtin
+    importStyle: dot-source
+    
+  CSharp:
+    extensions:
+      - .cs
+    testFramework: xUnit
+    testExtension: .Tests.cs
+    defaultTemplate: default
+    analyzer: builtin
+    importStyle: using
+    
+  TypeScript:
+    extensions:
+      - .ts
+      - .tsx
+    testFramework: Vitest
+    testExtension: .test.ts
+    defaultTemplate: default
+    analyzer: builtin
+    importStyle: es6
+    
+  JavaScript:
+    extensions:
+      - .js
+      - .jsx
+      - .mjs
+      - .cjs
+    testFramework: Vitest
+    testExtension: .test.js
+    defaultTemplate: default
+    analyzer: builtin
+    importStyle: es6
+    
+  Python:
+    extensions:
+      - .py
+    testFramework: pytest
+    testExtension: test_{name}.py
+    defaultTemplate: default
+    analyzer: builtin
+    importStyle: module
+    
+  Rust:
+    extensions:
+      - .rs
+    testFramework: cargo
+    testExtension: "{name}_test.rs"
+    defaultTemplate: default
+    analyzer: builtin
+    importStyle: module
+    
+  Go:
+    extensions:
+      - .go
+    testFramework: go test
+    testExtension: "{name}_test.go"
+    defaultTemplate: default
+    analyzer: builtin
+    importStyle: package
+    
+  Java:
+    extensions:
+      - .java
+    testFramework: JUnit
+    testExtension: "{name}Test.java"
+    defaultTemplate: default
+    analyzer: builtin
+    importStyle: class
+    
+  Shell:
+    extensions:
+      - .sh
+      - .bash
+    testFramework: BATS
+    testExtension: test_{name}.bats
+    defaultTemplate: default
+    analyzer: builtin
+    importStyle: source
+    
+  Ruby:
+    extensions:
+      - .rb
+    testFramework: RSpec
+    testExtension: "{name}_spec.rb"
+    defaultTemplate: default
+    analyzer: builtin
+    importStyle: require
+    
+  Config:
+    extensions:
+      - .json
+      - .xml
+      - .yaml
+      - .yml
+      - .toml
+      - .ini
+      - .cfg
+      - .conf
+    testFramework: Pester
+    testExtension: "{name}.Tests.ps1"
+    defaultTemplate: default
+    analyzer: builtin
+    importStyle: none
+
+# Template directories (searched in order)
+templateDirectories:
+# Plugin directories for custom analyzers (searched in order)
+pluginDirectories:
+  - .mktest/plugins
+  - ~/.mktest/plugins
+
+# Output configuration
+output:
+  defaultDirectory: _Tests/Files
+  preserveStructure: false
+  namingConvention: standard  # standard, flat, grouped
+  
+  # Standard: Tests mirror source structure
+  # Flat: All tests in one directory
+  # Grouped: Tests grouped by language
+
+# AI configuration
+ai:
+  enabled: false
+  provider: gemini  # gemini, openai, anthropic, custom
+  apiKey: ""  # Set via environment variable: GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY
+  model: gemini-2.0-flash
+  temperature: 0.3
+  maxTokens: 4096
+  fallbackToAnalyzer: true
+
+# Verification configuration
+verification:
+  enabled: false
+  autoRun: false
+  testerPath: _Tests/Tools/Tester.ps1
+  continueOnFailure: true
+
+# Framework-specific detection patterns
+frameworkDetection:
+  React:
+    patterns:
+      - "import.*from ['\"]react['\"]"
+      - "from ['\"]react['\"]"
+    testFramework: Vitest
+    template: react-component
+    
+  Vue:
+    patterns:
+      - "import.*from ['\"]vue['\"]"
+      - "from ['\"]vue['\"]"
+    testFramework: Vitest
+    template: vue-component
+    
+  Angular:
+    patterns:
+      - "@Component"
+      - "@Injectable"
+    testFramework: Jasmine
+    template: angular-component
+    
+  Express:
+    patterns:
+      - "require(['\"]express['\"])"
+      - "import.*express"
+    testFramework: Jest
+    template: express-route
+    
+  Django:
+    patterns:
+      - "from django"
+      - "import django"
+    testFramework: pytest
+    template: django-view
+    
+  Flask:
+    patterns:
+      - "from flask"
+      - "import flask"
+    testFramework: pytest
+    template: flask-route
+    
+  ASP.NET:
+    patterns:
+      - "using Microsoft.AspNetCore"
+      - "using Microsoft.AspNetCore.Mvc"
+    testFramework: xUnit
+    template: aspnet-controller
+    
+  Spring:
+    patterns:
+      - "import org.springframework"
+      - "package.*spring"
+    testFramework: JUnit
+    template: spring-controller
+
+# Custom analyzer plugins (optional)
+customAnalyzers:
+  # Example:
+  # MyCustomLanguage:
+  #   extensions: [.mylang]
+  #   script: .mktest/plugins/mylang-analyzer.ps1
+  #   template: custom
+
+# Advanced options
+advanced:
+  parallelProcessing: true
+  throttleLimit: 8
+  maxFileSize: 1048576  # 1MB
+  maxLines: 200
+  encoding: UTF-8
+  bom: false
+  strictMode: true
+  verbose: false
