@@ -13,6 +13,7 @@ publish-output/
 *.tmp
 
 # --- added by gsync security gate ---
+<<<<<<< Updated upstream
 # === SECURITY ===
 ssh_id
 *.pfx
@@ -20,3 +21,40 @@ ssh_id
 .vs/
 *.apk
 *.aab
+=======
+.env
+*.pfx
+ssh_id
+*.p12
+*.key
+*.user
+*.suo
+*.cache
+*.pdb
+*.dll
+*.exe
+appsettings.Development.json
+appsettings.*.json
+*.pubxml
+.vs/
+*.nupkg
+*.snk
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.vscode/
+.idea/
+*.orig
+*.rej
+.cache/
+# === SECURITY ===
+*.apk
+*.aab
+*.env
+secrets.*
+*.secret
+*.pem
+.gsync.state
+sync-outputs/
+>>>>>>> Stashed changes
