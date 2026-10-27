@@ -10,7 +10,7 @@
 # the system except publish-output.
 Set-StrictMode -Version 1.0
 
-Import-Module (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'Modules\ToolPaths.psm1') -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
+Import-Module (Join-Path (Split-Path -Parent $PSScriptRoot) 'Modules\ToolPaths.psm1') -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
 if (-not (Get-ToolRoot -Tool '_Build')) {
     Write-Host '[SELFTEST] NoEscape: skipped (sibling tool _Build not present)'
     return

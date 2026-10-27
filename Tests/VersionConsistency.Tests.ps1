@@ -14,7 +14,7 @@
 #   - a test run does not change the shipped manifests
 Set-StrictMode -Version 1.0
 
-Import-Module (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'Modules\ToolPaths.psm1') -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
+Import-Module (Join-Path (Split-Path -Parent $PSScriptRoot) 'Modules\ToolPaths.psm1') -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
 if (-not ((Get-ToolRoot -Tool '_Build') -and (Get-ToolRoot -Tool '_Sync'))) {
     Write-Host '[SELFTEST] VersionConsistency: skipped (sibling tools not present)'
     return
