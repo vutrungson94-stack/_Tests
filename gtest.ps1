@@ -319,6 +319,18 @@ try {
     }
 } catch { }
 
+# Generic validation for any target project: catch syntax/config issues before
+# running its tests. This is not limited to _Build/_Sync.
+$validationRoot = if ([string]::IsNullOrWhiteSpace($Project)) { (Get-Location).Path } else { $Project }
+$validationRunner = Join-Path $scriptRoot 'run-validation.ps1'
+if (Test-Path -LiteralPath $validationRunner -PathType Leaf -and (Test-Path -LiteralPath $validationRoot -PathType Container)) {
+    & $validationRunner -ProjectRoot $validationRoot
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[GTEST] validation: FAILED" -ForegroundColor Red
+        exit 1
+    }
+}
+
 $exitCode = 0
 try {
     $exitCode = Start-GTest -Project $Project -Type $Type -NonInteractive:$NonInteractive
