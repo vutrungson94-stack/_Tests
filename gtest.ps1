@@ -139,6 +139,29 @@ if ($SelfTest) {
     if ($importFail -eq 0) { Write-Host "[SELFTEST] imports: OK ($($imported.Count) module(s))"; $ok++ }
     else { Write-Host "[SELFTEST] imports: FAILED ($importFail)" -ForegroundColor Red; $failures += 'imports' }
 
+    # Gate: sibling tools must pass their own self-test before this harness
+    # passes. Otherwise a change in _Build or _Sync ships even though its own
+    # internal gates are red.
+    $siblingSelfTestFail = 0
+    $pwsh = if (Get-Command pwsh -ErrorAction SilentlyContinue) { 'pwsh' } else { 'powershell' }
+    foreach ($tool in @('_Build', '_Sync')) {
+        $toolRoot = Get-ToolRoot -Tool $tool
+        if (-not $toolRoot) { continue }
+        $entry = if ($tool -eq '_Build') { 'gbuild.ps1' } else { 'gsync.ps1' }
+        $scriptPath = Join-Path $toolRoot $entry
+        if (-not (Test-Path -LiteralPath $scriptPath)) { continue }
+        Write-Host "  -- self-test: $tool"
+        & $pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $scriptPath -SelfTest
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "  [FAIL] $tool self-test exited $LASTEXITCODE" -ForegroundColor Red
+            $siblingSelfTestFail++
+        } else {
+            Write-Host "  [OK] $tool self-test"
+            $ok++
+        }
+    }
+    if ($siblingSelfTestFail -gt 0) { $failures += 'sibling-selftest' }
+
     # Gate: process metrics (orphan / duplicate / hardcoded paths) must not regress.
     try {
         Import-Module (Join-Path $scriptRoot 'Helpers\ProcessMetrics.psm1') -Force -Global -DisableNameChecking -ErrorAction Stop
