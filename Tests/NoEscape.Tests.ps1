@@ -10,6 +10,12 @@
 # the system except publish-output.
 Set-StrictMode -Version 1.0
 
+Import-Module (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'Modules\ToolPaths.psm1') -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
+if (-not (Get-ToolRoot -Tool '_Build')) {
+    Write-Host '[SELFTEST] NoEscape: skipped (sibling tool _Build not present)'
+    return
+}
+
 BeforeAll {
     $testsRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
     $workspace = Split-Path -Parent $testsRoot          # the folder holding _Build/_Sync/_Tests
@@ -35,6 +41,7 @@ BeforeAll {
 Describe 'Artifact roots stay inside the system' {
     It 'resolves the version manifest inside the tool root' {
         $versioning = Join-Path (Join-Path $workspace '_Build') 'Modules/Versioning.psm1'
+        if (-not (Test-Path -LiteralPath $versioning)) { Set-ItResult -Skipped -Because 'sibling tool _Build not present'; return }
         Import-Module $versioning -Force -Global -DisableNameChecking -ErrorAction Stop
         $toolRoot = Join-Path $workspace '_Build'
         $state = [PSCustomObject]@{ ScriptRoot = $toolRoot }
@@ -48,6 +55,7 @@ Describe 'Artifact roots stay inside the system' {
         Import-Module $versioning -Force -Global -DisableNameChecking -ErrorAction Stop
         foreach ($tool in @('_Build', '_Sync', '_Tests')) {
             $toolRoot = Join-Path $workspace $tool
+            if (-not (Test-Path -LiteralPath $toolRoot)) { continue }
             $state = [PSCustomObject]@{ ScriptRoot = $toolRoot }
             $resolved = [System.IO.Path]::GetFullPath((Resolve-VersionFilePath -State $state))
             $resolved.StartsWith([System.IO.Path]::GetFullPath($toolRoot), [System.StringComparison]::OrdinalIgnoreCase) | Should -BeTrue

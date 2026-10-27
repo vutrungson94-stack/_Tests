@@ -17,6 +17,7 @@ BeforeAll {
 
 Describe 'Build runtime flow' {
     It 'runs a full build flow on a sandbox Node project' {
+        if (-not (Test-Path -LiteralPath $script:BuildTool)) { Set-ItResult -Skipped -Because 'sibling tool _Build not present'; return }
         $proj = Join-Path $TestDrive 'sandbox-node'
         New-Item -ItemType Directory -Path $proj -Force | Out-Null
         @{ name = 'sandbox'; version = '1.0.0'; scripts = @{ build = 'echo BUILD-OK'; test = 'echo TEST-OK' } } |
@@ -41,6 +42,7 @@ Describe 'Build runtime flow' {
     }
 
     It 'reports a malformed project as a graceful failure (no crash)' {
+        if (-not (Test-Path -LiteralPath $script:BuildTool)) { Set-ItResult -Skipped -Because 'sibling tool _Build not present'; return }
         $proj = Join-Path $TestDrive 'sandbox-bad'
         New-Item -ItemType Directory -Path $proj -Force | Out-Null
         '{ invalid json' | Set-Content -Path (Join-Path $proj 'package.json') -Encoding UTF8
@@ -61,6 +63,7 @@ Describe 'Build runtime flow' {
 
 Describe 'Sync runtime flow' {
     It 'runs a dry-run flow on a disposable git repo pair' {
+        if (-not (Test-Path -LiteralPath $script:SyncTool)) { Set-ItResult -Skipped -Because 'sibling tool _Sync not present'; return }
         $base = Join-Path $TestDrive 'pair'
         $remote = Join-Path $base 'remote.git'
         $work   = Join-Path $base 'work'

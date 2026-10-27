@@ -16,6 +16,13 @@
 # export must accept the same parameter names.
 Set-StrictMode -Version 1.0
 
+# Standalone install: skip the whole file when a sibling tool is absent.
+Import-Module (Join-Path (Split-Path -Parent $PSScriptRoot) 'Modules\ToolPaths.psm1') -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
+if (-not ((Get-ToolRoot -Tool '_Build') -and (Get-ToolRoot -Tool '_Sync'))) {
+    Write-Host '[SELFTEST] SharedContract: skipped (sibling tools not present)'
+    return
+}
+
 BeforeAll {
     $script:Workspace = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 

@@ -12,7 +12,7 @@ BeforeAll {
     $script:HygTestsRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
     $script:HygToolPaths = Join-Path $script:HygTestsRoot 'Modules\ToolPaths.psm1'
     Import-Module $script:HygToolPaths -Force -Global -DisableNameChecking -ErrorAction Stop
-    $script:HygTools = @('_Build', '_Sync')
+    $script:HygTools = @('_Build', '_Sync') | Where-Object { Get-ToolRoot -Tool $_ }
     $script:HygLocales = @('en', 'vi', 'zh', 'ja', 'fr', 'es', 'de')
         # Keys whose value is a product name or a bare command invocation
         # and therefore has no translatable prose. Everything else must
