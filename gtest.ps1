@@ -125,11 +125,15 @@ if ($SelfTest) {
     # ── Gate 3: the modules the harness depends on import cleanly ────────────
     $importFail = 0
     $imported = @()
-    foreach ($m in @('PathUtils.psm1', 'Locale.psm1', 'LanguageDetector.psm1', 'Loader.psm1')) {
-        if (Import-ToolModule -Tool '_Build' -Module $m -Quiet) { $imported += $m } else { $importFail++; Write-Host "  import failed: _Build/$m" -ForegroundColor Red }
+    if (Get-ToolRoot -Tool '_Build') {
+        foreach ($m in @('PathUtils.psm1', 'Locale.psm1', 'LanguageDetector.psm1', 'Loader.psm1')) {
+            if (Import-ToolModule -Tool '_Build' -Module $m -Quiet) { $imported += $m } else { $importFail++; Write-Host "  import failed: _Build/$m" -ForegroundColor Red }
+        }
     }
-    foreach ($m in @('Security.psm1', 'PluginRegistry.psm1', 'Metrics.psm1', 'SupplyChain.psm1', 'ProcessMetrics.psm1')) {
-        if (Import-ToolModule -Tool '_Sync' -Module $m -Quiet) { $imported += $m } else { $importFail++; Write-Host "  import failed: _Sync/$m" -ForegroundColor Red }
+    if (Get-ToolRoot -Tool '_Sync') {
+        foreach ($m in @('Security.psm1', 'PluginRegistry.psm1', 'Metrics.psm1', 'SupplyChain.psm1', 'ProcessMetrics.psm1')) {
+            if (Import-ToolModule -Tool '_Sync' -Module $m -Quiet) { $imported += $m } else { $importFail++; Write-Host "  import failed: _Sync/$m" -ForegroundColor Red }
+        }
     }
     try { Import-Module (Join-Path $scriptRoot 'Modules\TestRunner.psm1') -Force -Global -DisableNameChecking -ErrorAction Stop; $imported += 'TestRunner.psm1' }
     catch { $importFail++; Write-Host "  import failed: _Tests/Modules/TestRunner.psm1 - $($_.Exception.Message)" -ForegroundColor Red }
@@ -155,6 +159,7 @@ if ($SelfTest) {
     # ── Gate 4: the tool locale catalogs are in parity ────────────────────────
     $localeFail = 0
     foreach ($tool in @('_Build', '_Sync')) {
+        if (-not (Get-ToolRoot -Tool $tool)) { continue }   # standalone install: sibling tool not present
         $locales = @('en', 'vi', 'zh', 'ja', 'fr', 'es', 'de')
         $ref = $null
         foreach ($l in $locales) {
