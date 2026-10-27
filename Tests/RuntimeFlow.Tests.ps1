@@ -25,10 +25,9 @@ Describe 'Build runtime flow' {
         'console.log("hi");' | Set-Content -Path (Join-Path $proj 'index.js') -Encoding UTF8
 
         $log = Join-Path $TestDrive 'gbuild-flow.log'
-        $proc = Start-Process -FilePath $script:Pwsh -ArgumentList @(
-            '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-            '-File', $script:BuildTool, '-NonInteractive', '-LogLevel', 'Error'
-        ) -WorkingDirectory $proj -RedirectStandardOutput $log -RedirectStandardError "$log.err" -Wait -PassThru -NoNewWindow
+        # Start-Process does not quote array elements, so paths with spaces
+        # (e.g. "TRUNG SON") must be passed as one quoted argument string.
+        $proc = Start-Process -FilePath $script:Pwsh -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script:BuildTool`" -NonInteractive -LogLevel Error" -WorkingDirectory $proj -RedirectStandardOutput $log -RedirectStandardError "$log.err" -Wait -PassThru -NoNewWindow
         $combined = ''
         if (Test-Path -LiteralPath $log) { $combined += (Get-Content -LiteralPath $log -Raw) }
         if (Test-Path -LiteralPath "$log.err") { $combined += (Get-Content -LiteralPath "$log.err" -Raw) }
@@ -48,10 +47,7 @@ Describe 'Build runtime flow' {
         '{ invalid json' | Set-Content -Path (Join-Path $proj 'package.json') -Encoding UTF8
 
         $log = Join-Path $TestDrive 'gbuild-bad.log'
-        $proc = Start-Process -FilePath $script:Pwsh -ArgumentList @(
-            '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-            '-File', $script:BuildTool, '-NonInteractive'
-        ) -WorkingDirectory $proj -RedirectStandardOutput $log -RedirectStandardError "$log.err" -Wait -PassThru -NoNewWindow
+        $proc = Start-Process -FilePath $script:Pwsh -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script:BuildTool`" -NonInteractive" -WorkingDirectory $proj -RedirectStandardOutput $log -RedirectStandardError "$log.err" -Wait -PassThru -NoNewWindow
         $proc.ExitCode | Should -Not -Be 0 -Because "a malformed manifest must fail the build"
         $combined = ''
         if (Test-Path -LiteralPath $log) { $combined += (Get-Content -LiteralPath $log -Raw) }
@@ -88,10 +84,7 @@ Describe 'Sync runtime flow' {
 
         $log = Join-Path $TestDrive 'gsync-flow.log'
         $toolConfig = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) '_Sync\gsync.config.json'
-        $proc = Start-Process -FilePath $script:Pwsh -ArgumentList @(
-            '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-            '-File', $script:SyncTool, '-Project', $work, '-ConfigPath', $toolConfig, '-DryRun', '-NonInteractive'
-        ) -RedirectStandardOutput $log -RedirectStandardError "$log.err" -Wait -PassThru -NoNewWindow
+        $proc = Start-Process -FilePath $script:Pwsh -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script:SyncTool`" -Project `"$work`" -ConfigPath `"$toolConfig`" -DryRun -NonInteractive" -RedirectStandardOutput $log -RedirectStandardError "$log.err" -Wait -PassThru -NoNewWindow
         $proc.ExitCode | Should -Be 0 -Because "gsync dry-run should complete on a valid repo pair"
         $combined = ''
         if (Test-Path -LiteralPath $log) { $combined += (Get-Content -LiteralPath $log -Raw) }
