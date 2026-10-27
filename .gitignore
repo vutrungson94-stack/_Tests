@@ -1,4 +1,4 @@
-﻿# _Tests runtime artifacts
+# _Tests runtime artifacts
 .gbuild/
 .gbuildcache/
 build-reports/
@@ -21,10 +21,15 @@ ssh_id
 .vs/
 *.apk
 *.aab
+<<<<<<< Updated upstream
 =======
 .env
 *.pfx
 ssh_id
+=======
+
+# --- added by gsync security gate ---
+>>>>>>> Stashed changes
 *.p12
 *.key
 *.user
@@ -36,7 +41,10 @@ ssh_id
 appsettings.Development.json
 appsettings.*.json
 *.pubxml
+<<<<<<< Updated upstream
 .vs/
+=======
+>>>>>>> Stashed changes
 *.nupkg
 *.snk
 .DS_Store
@@ -48,13 +56,19 @@ Thumbs.db
 *.orig
 *.rej
 .cache/
+<<<<<<< Updated upstream
 # === SECURITY ===
 *.apk
 *.aab
+=======
+>>>>>>> Stashed changes
 *.env
 secrets.*
 *.secret
 *.pem
 .gsync.state
 sync-outputs/
+<<<<<<< Updated upstream
+>>>>>>> Stashed changes
+=======
 >>>>>>> Stashed changes
