@@ -33,7 +33,6 @@ $scriptRoot = $PSScriptRoot
 # the current run (coverage, JUnit, gsync JSON results, temp logs).
 . (Join-Path $PSScriptRoot 'Helpers/Clear-TestArtifacts.ps1')
 Clear-TestArtifacts -Root $scriptRoot
-Clear-TestArtifacts -Root (Split-Path $scriptRoot -Parent)
 
 # Self-heal: keep an in-memory copy of this script so a mid-run deletion
 # (endpoint protection) can be restored.
