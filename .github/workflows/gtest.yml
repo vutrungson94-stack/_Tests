@@ -116,6 +116,37 @@ jobs:
           compression-level: 9
           if-no-files-found: ignore
 
+  sbom:
+    name: SBOM + provenance (CycloneDX)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          path: _Tests
+
+      - name: Generate SBOM and check the policy gate
+        shell: pwsh
+        run: |
+          Set-Location _Tests
+          Import-Module ./Modules/SupplyChain.psm1 -Force -Global -DisableNameChecking
+          $root = (Get-Item -LiteralPath $env:GITHUB_WORKSPACE/_Tests).FullName
+          $result = Invoke-TestSupplyChainChecks -Root $root
+          if (-not $result.Passed) { Write-Error "SBOM policy gate failed"; exit 1 }
+          Write-Host "SBOM written to $($result.SbomPath)"
+
+      - name: Upload SBOM
+        if: ${{ github.event_name != 'pull_request' }}
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: gtest-sbom
+          path: _Tests/build-reports/**
+          retention-days: 7
+          compression-level: 9
+          if-no-files-found: ignore
+
   validation:
     name: Source validation (parser + tokenizer based)
     runs-on: ubuntu-latest
