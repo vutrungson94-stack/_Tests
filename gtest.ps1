@@ -151,9 +151,12 @@ if ($SelfTest) {
         $scriptPath = Join-Path $toolRoot $entry
         if (-not (Test-Path -LiteralPath $scriptPath)) { continue }
         Write-Host "  -- self-test: $tool"
-        & $pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $scriptPath -SelfTest
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host "  [FAIL] $tool self-test exited $LASTEXITCODE" -ForegroundColor Red
+        $siblingLog = Join-Path $TestDrive "$tool-selftest.log"
+        $proc = Start-Process -FilePath $pwsh -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$scriptPath`" -SelfTest" -RedirectStandardOutput $siblingLog -RedirectStandardError "$siblingLog.err" -Wait -PassThru -NoNewWindow
+        if ($proc.ExitCode -ne 0) {
+            Write-Host "  [FAIL] $tool self-test exited $($proc.ExitCode)" -ForegroundColor Red
+            if (Test-Path -LiteralPath $siblingLog) { Get-Content -LiteralPath $siblingLog -Tail 20 | ForEach-Object { Write-Host "    $_" -ForegroundColor Red } }
+            if (Test-Path -LiteralPath "$siblingLog.err") { Get-Content -LiteralPath "$siblingLog.err" -Tail 20 | ForEach-Object { Write-Host "    $_" -ForegroundColor Red } }
             $siblingSelfTestFail++
         } else {
             Write-Host "  [OK] $tool self-test"
