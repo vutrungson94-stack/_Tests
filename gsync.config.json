@@ -5,6 +5,7 @@
     "remoteName": "origin",
     "defaultBranchFallback": "main",
     "pullConflictPolicy": "ask",
+    "minVersion": "2.20.0",
     "stashWhenWorkingTreeDirty": true,
     "retryCount": 3
   },
