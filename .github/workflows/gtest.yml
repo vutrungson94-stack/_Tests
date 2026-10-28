@@ -1,5 +1,13 @@
 name: _Tests CI
 
+# Pin policy - keep this file free of the two runner annotations:
+#   * actions/checkout@v7 and actions/upload-artifact@v7 declare node24.
+#     v4 declares node20, which the runner now forces onto Node 24 and reports
+#     as "Node.js 20 is deprecated" on every job. v6 is the first node24 line.
+#   * ubuntu-24.04, not ubuntu-latest: the latest label starts moving to
+#     Ubuntu 26 from 2026-10-19, and the harness is validated on 24.04 (the
+#     same image _Build's pipeline uses), so the OS may not drift silently.
+
 on:
   push:
     branches: [ main, master ]
@@ -19,31 +27,31 @@ permissions:
 jobs:
   gates:
     name: Self-test gates (parse / config / imports / locales / validation / suite)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       # The harness exercises the _Build and _Sync tools, so they are checked
       # out BESIDE this repository - the same layout a developer has on disk.
       - name: Checkout this repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           path: _Tests
 
       - name: Checkout the _Build tool
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           repository: ${{ github.repository_owner }}/_Build
           path: _Build
 
       - name: Checkout the _Sync tool
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           repository: ${{ github.repository_owner }}/_Sync
           path: _Sync
 
-      # PowerShell 7 (pwsh) ships pre-installed on ubuntu-latest runners, so no
+      # PowerShell 7 (pwsh) ships pre-installed on ubuntu-24.04 runners, so no
       # separate setup action is required (PowerShell/PowerShell-Action is
       # deprecated and no longer resolvable).
 
@@ -66,30 +74,30 @@ jobs:
 
   suite:
     name: Harness Pester suite (per-tool isolation)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: gates
     steps:
       - name: Checkout this repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           path: _Tests
 
       - name: Checkout the _Build tool
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           repository: ${{ github.repository_owner }}/_Build
           path: _Build
 
       - name: Checkout the _Sync tool
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           repository: ${{ github.repository_owner }}/_Sync
           path: _Sync
 
-      # PowerShell 7 (pwsh) ships pre-installed on ubuntu-latest runners, so no
+      # PowerShell 7 (pwsh) ships pre-installed on ubuntu-24.04 runners, so no
       # separate setup action is required (PowerShell/PowerShell-Action is
       # deprecated and no longer resolvable).
 
@@ -115,7 +123,7 @@ jobs:
 
       - name: Upload test results
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         continue-on-error: true
         with:
           name: gtest-testresults
@@ -126,10 +134,10 @@ jobs:
 
   sbom:
     name: SBOM + provenance (CycloneDX)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout this repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           path: _Tests
@@ -146,7 +154,7 @@ jobs:
 
       - name: Upload SBOM
         if: ${{ github.event_name != 'pull_request' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         continue-on-error: true
         with:
           name: gtest-sbom
@@ -157,29 +165,29 @@ jobs:
 
   validation:
     name: Source validation (parser + tokenizer based)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout this repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           path: _Tests
 
       - name: Checkout the _Build tool
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           repository: ${{ github.repository_owner }}/_Build
           path: _Build
 
       - name: Checkout the _Sync tool
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           repository: ${{ github.repository_owner }}/_Sync
           path: _Sync
 
-      # PowerShell 7 (pwsh) ships pre-installed on ubuntu-latest runners, so no
+      # PowerShell 7 (pwsh) ships pre-installed on ubuntu-24.04 runners, so no
       # separate setup action is required (PowerShell/PowerShell-Action is
       # deprecated and no longer resolvable).
 
@@ -202,15 +210,15 @@ jobs:
 
   syntax:
     name: Syntax check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout this repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           path: _Tests
 
-      # PowerShell 7 (pwsh) ships pre-installed on ubuntu-latest runners, so no
+      # PowerShell 7 (pwsh) ships pre-installed on ubuntu-24.04 runners, so no
       # separate setup action is required (PowerShell/PowerShell-Action is
       # deprecated and no longer resolvable).
 
@@ -223,15 +231,15 @@ jobs:
 
   analyzer:
     name: PSScriptAnalyzer
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout this repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           path: _Tests
 
-      # PowerShell 7 (pwsh) ships pre-installed on ubuntu-latest runners, so no
+      # PowerShell 7 (pwsh) ships pre-installed on ubuntu-24.04 runners, so no
       # separate setup action is required (PowerShell/PowerShell-Action is
       # deprecated and no longer resolvable).
 
