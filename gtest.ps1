@@ -152,7 +152,12 @@ if ($SelfTest) {
         if (-not (Test-Path -LiteralPath $scriptPath)) { continue }
         Write-Host "  -- self-test: $tool"
         $siblingLog = Join-Path ([System.IO.Path]::GetTempPath()) "$tool-selftest.log"
-        $proc = Start-Process -FilePath $pwsh -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$scriptPath`" -SelfTest" -RedirectStandardOutput $siblingLog -RedirectStandardError "$siblingLog.err" -Wait -PassThru -NoNewWindow
+        # Run the tool's self-test WITH ITS OWN ROOT AS CWD. Start-Process
+        # inherits the harness CWD, so running gtest from a workspace that
+        # merely holds _Build/_Sync/_Tests made the tool's self-test (which
+        # skips the interactive workspace guard by design) write its project
+        # .gitignore and a bootstrap gsync.config.json into that workspace.
+        $proc = Start-Process -FilePath $pwsh -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$scriptPath`" -SelfTest" -WorkingDirectory $toolRoot -RedirectStandardOutput $siblingLog -RedirectStandardError "$siblingLog.err" -Wait -PassThru -NoNewWindow
         if ($proc.ExitCode -ne 0) {
             Write-Host "  [FAIL] $tool self-test exited $($proc.ExitCode)" -ForegroundColor Red
             if (Test-Path -LiteralPath $siblingLog) { Get-Content -LiteralPath $siblingLog -Tail 20 | ForEach-Object { Write-Host "    $_" -ForegroundColor Red } }
