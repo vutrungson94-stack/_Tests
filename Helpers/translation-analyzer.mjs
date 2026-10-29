@@ -67,9 +67,12 @@ export function auditTranslations(projectRoot) {
 
 function extractDict(content) {
     const dict = {};
+    const dictMatch = /const DICT = \{([\s\S]*?)\n\};\n/.exec(content);
+    if (!dictMatch) return dict;
+    const dictBody = dictMatch[1];
     const langRegex = /(\bvi\b|\ben\b):\s*\{([\s\S]*?)\n\s*\}/g;
     let match;
-    while ((match = langRegex.exec(content)) !== null) {
+    while ((match = langRegex.exec(dictBody)) !== null) {
         const lang = match[1];
         const body = match[2];
         const keys = {};
@@ -133,6 +136,31 @@ function scanForUsedKeys(projectRoot, keysToFind) {
     };
     
     searchDirs.forEach(walk);
+
+    // pages.js uses dictionary keys as metadata for navigation/products.
+    const pagesPath = path.join(projectRoot, 'src', 'pages.js');
+    if (fs.existsSync(pagesPath)) {
+        const content = fs.readFileSync(pagesPath, 'utf8');
+        for (const key of keysToFind) {
+            if (content.includes(key)) {
+                usedKeys.add(key);
+            }
+        }
+    }
+
+    // i18n.js contains DICT itself, so only count usages outside the DICT block.
+    const i18nPath = path.join(projectRoot, 'public', 'i18n.js');
+    if (fs.existsSync(i18nPath)) {
+        const content = fs.readFileSync(i18nPath, 'utf8');
+        const dictMatch = /const DICT = \{([\s\S]*?)\n\};\n/.exec(content);
+        const rest = dictMatch ? content.slice(dictMatch.index + dictMatch[0].length) : '';
+        for (const key of keysToFind) {
+            if (rest.includes(key)) {
+                usedKeys.add(key);
+            }
+        }
+    }
+
     return usedKeys;
 }
 

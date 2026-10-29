@@ -13,6 +13,8 @@
     Returns objects, never writes directly — caller controls output formatting.
 #>
 
+Set-StrictMode -Version 1.0
+
 function Get-ProjectRoot {
     <#
     .SYNOPSIS

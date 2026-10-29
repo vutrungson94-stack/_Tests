@@ -1,3 +1,4 @@
+Set-StrictMode -Version 1.0
 function Clear-TestArtifacts {
     param([string]$Root)
     $patterns = @('coverage.xml', 'results-junit.xml', 'gsync_tests_*.json', '*.test.log', '*.run.log')

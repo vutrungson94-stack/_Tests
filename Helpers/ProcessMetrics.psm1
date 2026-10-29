@@ -1,4 +1,5 @@
 # ProcessMetrics.psm1 - lightweight adoption metrics for the _Tests harness.
+Set-StrictMode -Version 1.0
 function Get-TestProcessMetrics {
     [CmdletBinding()]
     [OutputType([PSCustomObject])]
