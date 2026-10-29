@@ -10,7 +10,23 @@ Set-StrictMode -Version 1.0
 BeforeAll {
     $script:TransRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
     $script:AnalyzerPath = Join-Path $script:TransRoot 'Helpers\translation-analyzer.mjs'
-    $script:ProjectRoot = Join-Path $script:TransRoot '..\SonVuDev-Upload'
+    
+    # SonVuDev-Upload path: prefer env var, fallback to sibling of _Tests.
+    $script:ProjectRoot = if ($env:SONVUDEV_UPLOAD_PATH) {
+        $env:SONVUDEV_UPLOAD_PATH
+    } else {
+        Join-Path $script:TransRoot '..\SonVuDev-Upload'
+    }
+    
+    if (-not (Test-Path (Join-Path $script:ProjectRoot 'public\i18n.js')) -or
+        -not (Test-Path (Join-Path $script:ProjectRoot 'src\pages.js'))) {
+        $script:ProjectRoot = $null
+    }
+    
+    if (-not $script:ProjectRoot) {
+        $script:SkipReason = "SonVuDev-Upload not found. Set SONVUDEV_UPLOAD_PATH to enable."
+        return
+    }
     
     # Execute the analyzer and capture JSON output
     $jsonOutput = & node $script:AnalyzerPath $script:ProjectRoot
@@ -22,6 +38,10 @@ BeforeAll {
 
 Describe 'Localization Audit: Parity' {
     It 'has no missing translations between VI and EN' {
+        if ($script:SkipReason) {
+            Set-TestSkip -Skip $script:SkipReason
+            return
+        }
         $parityErrors = $script:AuditReport.parity
         $parityErrors.Count | Should -Be 0 -Because "Every key in i18n.js must have both Vietnamese and English translations"
         
@@ -34,6 +54,10 @@ Describe 'Localization Audit: Parity' {
 
 Describe 'Localization Audit: Consistency' {
     It 'matches server-side COPY_VI/EN with client-side DICT' {
+        if ($script:SkipReason) {
+            Set-TestSkip -Skip $script:SkipReason
+            return
+        }
         $consistErrors = $script:AuditReport.consistency
         $consistErrors.Count | Should -Be 0 -Because "COPY_VI/EN in src/pages.js must be perfectly synchronized with public/i18n.js"
         
@@ -46,6 +70,10 @@ Describe 'Localization Audit: Consistency' {
 
 Describe 'Localization Audit: Orphans' {
     It 'has no orphaned keys in the dictionary' {
+        if ($script:SkipReason) {
+            Set-TestSkip -Skip $script:SkipReason
+            return
+        }
         $orphanKeys = $script:AuditReport.orphans
         $orphanKeys.Count | Should -Be 0 -Because "Every key in i18n.js must be used at least once in the application"
         
