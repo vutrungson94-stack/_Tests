@@ -328,7 +328,7 @@ try {
 # running its tests. This is not limited to _Build/_Sync.
 $validationRoot = if ([string]::IsNullOrWhiteSpace($Project)) { (Get-Location).Path } else { $Project }
 $validationRunner = Join-Path $scriptRoot 'run-validation.ps1'
-if (Test-Path -LiteralPath $validationRunner -PathType Leaf -and (Test-Path -LiteralPath $validationRoot -PathType Container)) {
+if ((Test-Path -LiteralPath $validationRunner -PathType Leaf) -and (Test-Path -LiteralPath $validationRoot -PathType Container)) {
     & $validationRunner -ProjectRoot $validationRoot
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[GTEST] validation: FAILED" -ForegroundColor Red
