@@ -2,7 +2,7 @@
 
 Describe 'PowerShell Syntax Parse Check' {
     It 'All .ps1 and .psm1 files should parse without errors' {
-        $scriptRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+        $scriptRoot = Split-Path -Parent (Get-ToolRoot -Tool '_Tests')
         $targetDirs = @('_Build', '_Sync')
         $parseErrors = [System.Collections.ArrayList]::new()
 

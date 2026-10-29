@@ -9,8 +9,8 @@
 Set-StrictMode -Version 1.0
 
 BeforeAll {
-    $script:BuildTool  = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) '_Build\gbuild.ps1'
-    $script:SyncTool   = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) '_Sync\gsync.ps1'
+    $script:BuildTool  = Join-Path (Get-ToolRoot -Tool '_Build') 'gbuild.ps1'
+    $script:SyncTool   = Join-Path (Get-ToolRoot -Tool '_Sync') 'gsync.ps1'
     $script:Pwsh       = (Get-Command pwsh -ErrorAction SilentlyContinue).Source
     if (-not $script:Pwsh) { $script:Pwsh = 'powershell' }
 }
@@ -92,4 +92,3 @@ Describe 'Sync runtime flow' {
         $combined | Should -Match 'DRY RUN' -Because "the dry-run path must actually execute"
     }
 }
-TEST CHANGE

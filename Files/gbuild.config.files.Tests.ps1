@@ -13,7 +13,7 @@ Set-StrictMode -Version 1.0
 
 BeforeAll {
     # $PSScriptRoot is <repo>/_Tests/Files - two levels up is the repo root.
-    $script:BuildRoot = (Resolve-Path (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) '_Build')).Path
+    $script:BuildRoot = (Resolve-Path (Join-Path (Split-Path -Parent (Get-ToolRoot -Tool '_Tests')) '_Build')).Path
 }
 
 Describe 'Shipped configuration files' {
