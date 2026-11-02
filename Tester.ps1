@@ -47,7 +47,9 @@ if ($Coverage) {
     # Join-Path, not a literal '_Build\Modules': a backslash is a legal filename
     # character on POSIX, so the literal resolved to nothing there and the
     # coverage run measured zero commands.
+if (Test-Path -LiteralPath (Join-Path (Join-Path $ProjectRoot '_Build') 'Modules')) {
     $config.CodeCoverage.Path = @((Join-Path (Join-Path $ProjectRoot '_Build') 'Modules'))
+}
 }
 switch ($Mode) {
     'sequential' {

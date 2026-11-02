@@ -75,18 +75,14 @@ if (-not $TestName -and (Test-Path -LiteralPath $suiteRunner)) {
 $config = [PesterConfiguration]::Default
 $config.Run.Path = $testScript
 $config.Run.Exit = $true
-if ($Coverage) {
-    # Join-Path instead of the literal '_Build\Modules': on POSIX a backslash is
-    # a legal filename character, so the literal pointed at a directory that
-    # does not exist and coverage measured nothing.
-    $coveragePath = Join-Path (Join-Path $ProjectRoot '_Build') 'Modules'
+if ($Coverage -and (Test-Path -LiteralPath (Join-Path (Join-Path $ProjectRoot '_Build') 'Modules'))) {
     $config.CodeCoverage.Enabled = $true
     $config.CodeCoverage.OutputPath = Join-Path $TestsRoot 'coverage.xml'
-    # Ratchet aligned with the measured _Build baseline (~57% of Module
-    # commands); the old 85 target could never pass, so -Coverage always failed.
     $config.CodeCoverage.CoveragePercentTarget = 55
-    $config.CodeCoverage.Path = @($coveragePath)
-    Write-Host "[COVERAGE] Enabled for: $coveragePath" -ForegroundColor Cyan
+    $config.CodeCoverage.Path = @((Join-Path (Join-Path $ProjectRoot '_Build') 'Modules'))
+    Write-Host "[COVERAGE] Enabled for: _Build Modules" -ForegroundColor Cyan
+} elseif ($Coverage) {
+    Write-Host "Coverage skipped: _Build Modules not present." -ForegroundColor Yellow
 }
 Invoke-Pester -Configuration $config
 

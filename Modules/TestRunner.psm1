@@ -2,16 +2,6 @@
 # _Tests - Portable Test Runner
 # ============================================================================
 
-# PathUtils lives in the _Build tool. The harness used to carry a vendored
-# copy; the copy has been removed and the real module is imported here.
-$toolPaths = Join-Path $PSScriptRoot 'ToolPaths.psm1'
-if (Test-Path -LiteralPath $toolPaths) {
-    Import-Module $toolPaths -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
-    if (Get-Command Import-ToolModule -ErrorAction SilentlyContinue) {
-        Import-ToolModule -Tool '_Build' -Module 'PathUtils.psm1' -Quiet
-    }
-}
-
 # The typed run context was an orphan module: nothing imported it and the
 # runner tracked its counters in loose variables. It is the run's state
 # object, so it is wired in here.

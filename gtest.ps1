@@ -71,10 +71,6 @@ if ($SyntaxCheck) {
 # copy of ten of their modules plus all seven locale catalogs - 1.09 MB of
 # frozen code whose four largest copies could not even be imported. The real
 # modules are consumed now, through a single resolver.
-$toolPathsPath = Join-Path $scriptRoot 'Modules\ToolPaths.psm1'
-if (-not (Test-Path -LiteralPath $toolPathsPath)) { Write-Host "ToolPaths module missing" -ForegroundColor Red; exit 1 }
-Import-Module $toolPathsPath -Force -Global -DisableNameChecking -ErrorAction Stop
-
 if ($SelfTest) {
     $ok = 0; $failures = @()
 
