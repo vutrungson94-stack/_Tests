@@ -29,6 +29,12 @@ param(
 Set-StrictMode -Version 1.0
 $scriptRoot = $PSScriptRoot
 
+# Locale support (i18n) - load the Locale module if present.
+$localeModulePath = Join-Path $scriptRoot 'Modules\Locale.psm1'
+if (Test-Path -LiteralPath $localeModulePath) {
+    Import-Module $localeModulePath -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
+}
+
 # Clear artifacts from a previous test run so stale outputs never leak into
 # the current run (coverage, JUnit, gsync JSON results, temp logs).
 . (Join-Path $PSScriptRoot 'Helpers/Clear-TestArtifacts.ps1')
