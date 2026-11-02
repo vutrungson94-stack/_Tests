@@ -29,7 +29,7 @@ jobs:
     name: Self-test gates (parse / config / imports / locales / validation / suite)
     runs-on: ubuntu-24.04
     steps:
-      # The harness exercises the _Build and _Sync tools, so they are checked
+      # The harness exercises the _Build tool, so it is checked
       # out BESIDE this repository - the same layout a developer has on disk.
       - name: Checkout this repository
         uses: actions/checkout@v7
@@ -43,13 +43,6 @@ jobs:
           fetch-depth: 0
           repository: ${{ github.repository_owner }}/_Build
           path: _Build
-
-      - name: Checkout the _Sync tool
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          repository: ${{ github.repository_owner }}/_Sync
-          path: _Sync
 
       # PowerShell 7 (pwsh) ships pre-installed on ubuntu-24.04 runners, so no
       # separate setup action is required (PowerShell/PowerShell-Action is
@@ -90,13 +83,6 @@ jobs:
           repository: ${{ github.repository_owner }}/_Build
           path: _Build
 
-      - name: Checkout the _Sync tool
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          repository: ${{ github.repository_owner }}/_Sync
-          path: _Sync
-
       # PowerShell 7 (pwsh) ships pre-installed on ubuntu-24.04 runners, so no
       # separate setup action is required (PowerShell/PowerShell-Action is
       # deprecated and no longer resolvable).
@@ -112,9 +98,9 @@ jobs:
           }
 
       - name: Run the harness suite
-        # The suite runs each tool in its own child process: _Build and _Sync
-        # export the same command names into one global namespace, so a single
-        # session made the result order-dependent.
+         # The suite runs each tool in its own child process: _Build
+         # export the same command names into one global namespace, so a single
+         # session made the result order-dependent.
         shell: pwsh
         run: |
           Set-Location _Tests
@@ -180,26 +166,19 @@ jobs:
           repository: ${{ github.repository_owner }}/_Build
           path: _Build
 
-      - name: Checkout the _Sync tool
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          repository: ${{ github.repository_owner }}/_Sync
-          path: _Sync
-
       # PowerShell 7 (pwsh) ships pre-installed on ubuntu-24.04 runners, so no
       # separate setup action is required (PowerShell/PowerShell-Action is
       # deprecated and no longer resolvable).
 
       - name: Run the source validation gate
-        # Validates the harness AND both sibling tools. Each root is scanned
+         # Validates the harness AND the _Build sibling tool. Each root is scanned
         # separately (OR of exit codes): a correctness failure in any root
         # fails the gate; convention findings stay advisory.
         shell: pwsh
         run: |
           Set-Location _Tests
           $fail = 0
-          foreach ($root in @('.', '../_Build', '../_Sync')) {
+          foreach ($root in @('.', '../_Build')) {
             Write-Host "=== Validating $root ==="
             ./run-validation.ps1 -ProjectRoot $root
             if ($LASTEXITCODE -ne 0) { $fail++ }

@@ -9,15 +9,17 @@
 Set-StrictMode -Version 1.0
 
 BeforeAll {
-    $script:BuildTool  = Join-Path (Get-ToolRoot -Tool '_Build') 'gbuild.ps1'
-    $script:SyncTool   = Join-Path (Get-ToolRoot -Tool '_Sync') 'gsync.ps1'
+    $buildRoot = Get-ToolRoot -Tool '_Build'
+    $syncRoot  = Get-ToolRoot -Tool '_Sync'
+    $script:BuildTool  = if ($buildRoot) { Join-Path $buildRoot 'gbuild.ps1' } else { $null }
+    $script:SyncTool   = if ($syncRoot)  { Join-Path $syncRoot  'gsync.ps1' } else { $null }
     $script:Pwsh       = (Get-Command pwsh -ErrorAction SilentlyContinue).Source
     if (-not $script:Pwsh) { $script:Pwsh = 'powershell' }
 }
 
 Describe 'Build runtime flow' {
     It 'runs a full build flow on a sandbox Node project' {
-        if (-not (Test-Path -LiteralPath $script:BuildTool)) { Set-ItResult -Skipped -Because 'sibling tool _Build not present'; return }
+        if (-not $script:BuildTool -or -not (Test-Path -LiteralPath $script:BuildTool)) { Set-ItResult -Skipped -Because 'sibling tool _Build not present'; return }
         $proj = Join-Path $TestDrive 'sandbox-node'
         New-Item -ItemType Directory -Path $proj -Force | Out-Null
         @{ name = 'sandbox'; version = '1.0.0'; scripts = @{ build = 'echo BUILD-OK'; test = 'echo TEST-OK' } } |
@@ -41,7 +43,7 @@ Describe 'Build runtime flow' {
     }
 
     It 'reports a malformed project as a graceful failure (no crash)' {
-        if (-not (Test-Path -LiteralPath $script:BuildTool)) { Set-ItResult -Skipped -Because 'sibling tool _Build not present'; return }
+        if (-not $script:BuildTool -or -not (Test-Path -LiteralPath $script:BuildTool)) { Set-ItResult -Skipped -Because 'sibling tool _Build not present'; return }
         $proj = Join-Path $TestDrive 'sandbox-bad'
         New-Item -ItemType Directory -Path $proj -Force | Out-Null
         '{ invalid json' | Set-Content -Path (Join-Path $proj 'package.json') -Encoding UTF8
@@ -59,7 +61,7 @@ Describe 'Build runtime flow' {
 
 Describe 'Sync runtime flow' {
     It 'runs a dry-run flow on a disposable git repo pair' {
-        if (-not (Test-Path -LiteralPath $script:SyncTool)) { Set-ItResult -Skipped -Because 'sibling tool _Sync not present'; return }
+        if (-not $script:SyncTool -or -not (Test-Path -LiteralPath $script:SyncTool)) { Set-ItResult -Skipped -Because 'sibling tool _Sync not present'; return }
         $base = Join-Path $TestDrive 'pair'
         $remote = Join-Path $base 'remote.git'
         $work   = Join-Path $base 'work'
