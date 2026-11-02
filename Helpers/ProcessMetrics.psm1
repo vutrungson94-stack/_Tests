@@ -5,7 +5,7 @@ function Get-TestProcessMetrics {
     [OutputType([PSCustomObject])]
     param([Parameter(Mandatory)][string]$ToolRoot)
     $files = @(Get-ChildItem -LiteralPath $ToolRoot -Recurse -File -Force -ErrorAction SilentlyContinue |
-        Where-Object { $_.Extension -in @('.ps1','.psm1','.psd1') -and $_.FullName -notmatch '\\\.git\\' })
+        Where-Object { $_.Extension -in @('.ps1','.psm1','.psd1','.yml','.yaml','.json') -and $_.FullName -notmatch '\\\.git\\' })
     $classes = [System.Collections.Generic.List[object]]::new()
 
     # Class 1: orphanModules - helper/module files not referenced anywhere else.

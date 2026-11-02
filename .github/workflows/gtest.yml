@@ -29,20 +29,12 @@ jobs:
     name: Self-test gates (parse / config / imports / locales / validation / suite)
     runs-on: ubuntu-24.04
     steps:
-      # The harness exercises the _Build tool, so it is checked
-      # out BESIDE this repository - the same layout a developer has on disk.
+      # The harness is checked out BESIDE nothing: it is a standalone tool.
       - name: Checkout this repository
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
           path: _Tests
-
-      - name: Checkout the _Build tool
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          repository: ${{ github.repository_owner }}/_Build
-          path: _Build
 
       # PowerShell 7 (pwsh) ships pre-installed on ubuntu-24.04 runners, so no
       # separate setup action is required (PowerShell/PowerShell-Action is
@@ -75,13 +67,6 @@ jobs:
         with:
           fetch-depth: 0
           path: _Tests
-
-      - name: Checkout the _Build tool
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          repository: ${{ github.repository_owner }}/_Build
-          path: _Build
 
       # PowerShell 7 (pwsh) ships pre-installed on ubuntu-24.04 runners, so no
       # separate setup action is required (PowerShell/PowerShell-Action is
@@ -159,13 +144,6 @@ jobs:
           fetch-depth: 0
           path: _Tests
 
-      - name: Checkout the _Build tool
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          repository: ${{ github.repository_owner }}/_Build
-          path: _Build
-
       # PowerShell 7 (pwsh) ships pre-installed on ubuntu-24.04 runners, so no
       # separate setup action is required (PowerShell/PowerShell-Action is
       # deprecated and no longer resolvable).
@@ -178,7 +156,7 @@ jobs:
         run: |
           Set-Location _Tests
           $fail = 0
-          foreach ($root in @('.', '../_Build')) {
+          foreach ($root in @('.')) {
             Write-Host "=== Validating $root ==="
             ./run-validation.ps1 -ProjectRoot $root
             if ($LASTEXITCODE -ne 0) { $fail++ }

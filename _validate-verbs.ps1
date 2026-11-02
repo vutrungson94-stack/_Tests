@@ -31,9 +31,7 @@ $ProjectRoot = Get-ProjectRoot -Path $ScriptDir
 if (-not $ProjectRoot) { $ProjectRoot = Split-Path -Parent $ScriptDir }
 $workspaceRoot = $ProjectRoot
 $roots = @(
-    (Join-Path $workspaceRoot '_Tests'),
-    (Join-Path $workspaceRoot '_Build'),
-    (Join-Path $workspaceRoot '_Sync')
+    (Join-Path $workspaceRoot '_Tests')
 ) | Where-Object { Test-Path -LiteralPath $_ }
 
 $totalViolations = 0

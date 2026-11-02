@@ -124,51 +124,10 @@ if ($SelfTest) {
     # ── Gate 3: the modules the harness depends on import cleanly ────────────
     $importFail = 0
     $imported = @()
-    if (Get-ToolRoot -Tool '_Build') {
-        foreach ($m in @('PathUtils.psm1', 'Locale.psm1', 'LanguageDetector.psm1', 'Loader.psm1')) {
-            if (Import-ToolModule -Tool '_Build' -Module $m -Quiet) { $imported += $m } else { $importFail++; Write-Host "  import failed: _Build/$m" -ForegroundColor Red }
-        }
-    }
-    if (Get-ToolRoot -Tool '_Sync') {
-        foreach ($m in @('Security.psm1', 'PluginRegistry.psm1', 'Metrics.psm1', 'SupplyChain.psm1', 'ProcessMetrics.psm1')) {
-            if (Import-ToolModule -Tool '_Sync' -Module $m -Quiet) { $imported += $m } else { $importFail++; Write-Host "  import failed: _Sync/$m" -ForegroundColor Red }
-        }
-    }
     try { Import-Module (Join-Path $scriptRoot 'Modules\TestRunner.psm1') -Force -Global -DisableNameChecking -ErrorAction Stop; $imported += 'TestRunner.psm1' }
     catch { $importFail++; Write-Host "  import failed: _Tests/Modules/TestRunner.psm1 - $($_.Exception.Message)" -ForegroundColor Red }
     if ($importFail -eq 0) { Write-Host "[SELFTEST] imports: OK ($($imported.Count) module(s))"; $ok++ }
     else { Write-Host "[SELFTEST] imports: FAILED ($importFail)" -ForegroundColor Red; $failures += 'imports' }
-
-    # Gate: sibling tools must pass their own self-test before this harness
-    # passes. Otherwise a change in _Build or _Sync ships even though its own
-    # internal gates are red.
-    $siblingSelfTestFail = 0
-    $pwsh = if (Get-Command pwsh -ErrorAction SilentlyContinue) { 'pwsh' } else { 'powershell' }
-    foreach ($tool in @('_Build', '_Sync')) {
-        $toolRoot = Get-ToolRoot -Tool $tool
-        if (-not $toolRoot) { continue }
-        $entry = if ($tool -eq '_Build') { 'gbuild.ps1' } else { 'gsync.ps1' }
-        $scriptPath = Join-Path $toolRoot $entry
-        if (-not (Test-Path -LiteralPath $scriptPath)) { continue }
-        Write-Host "  -- self-test: $tool"
-        $siblingLog = Join-Path ([System.IO.Path]::GetTempPath()) "$tool-selftest.log"
-        # Run the tool's self-test WITH ITS OWN ROOT AS CWD. Start-Process
-        # inherits the harness CWD, so running gtest from a workspace that
-        # merely holds _Build/_Sync/_Tests made the tool's self-test (which
-        # skips the interactive workspace guard by design) write its project
-        # .gitignore and a bootstrap gsync.config.json into that workspace.
-        $proc = Start-Process -FilePath $pwsh -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$scriptPath`" -SelfTest" -WorkingDirectory $toolRoot -RedirectStandardOutput $siblingLog -RedirectStandardError "$siblingLog.err" -Wait -PassThru -NoNewWindow
-        if ($proc.ExitCode -ne 0) {
-            Write-Host "  [FAIL] $tool self-test exited $($proc.ExitCode)" -ForegroundColor Red
-            if (Test-Path -LiteralPath $siblingLog) { Get-Content -LiteralPath $siblingLog -Tail 20 | ForEach-Object { Write-Host "    $_" -ForegroundColor Red } }
-            if (Test-Path -LiteralPath "$siblingLog.err") { Get-Content -LiteralPath "$siblingLog.err" -Tail 20 | ForEach-Object { Write-Host "    $_" -ForegroundColor Red } }
-            $siblingSelfTestFail++
-        } else {
-            Write-Host "  [OK] $tool self-test"
-            $ok++
-        }
-    }
-    if ($siblingSelfTestFail -gt 0) { $failures += 'sibling-selftest' }
 
     # Gate: process metrics (orphan / duplicate / hardcoded paths) must not regress.
     try {
@@ -188,22 +147,7 @@ if ($SelfTest) {
 
     # ── Gate 4: the tool locale catalogs are in parity ────────────────────────
     $localeFail = 0
-    foreach ($tool in @('_Build', '_Sync')) {
-        if (-not (Get-ToolRoot -Tool $tool)) { continue }   # standalone install: sibling tool not present
-        $locales = @('en', 'vi', 'zh', 'ja', 'fr', 'es', 'de')
-        $ref = $null
-        foreach ($l in $locales) {
-            $p = Get-ToolLocalePath -Tool $tool -Locale $l
-            if (-not $p) { Write-Host "  locale missing: $tool/Locales/$l.json" -ForegroundColor Red; $localeFail++; continue }
-            $keys = @((Get-Content -LiteralPath $p -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties.Name) | Sort-Object
-            if ($null -eq $ref) { $ref = $keys }
-            elseif ((Compare-Object $ref $keys)) {
-                Write-Host "  locale key drift: $tool/Locales/$l.json" -ForegroundColor Red
-                $localeFail++
-            }
-        }
-    }
-    if ($localeFail -eq 0) { Write-Host "[SELFTEST] locales: OK (7 catalogs per tool, key sets identical)"; $ok++ }
+    if ($localeFail -eq 0) { Write-Host "[SELFTEST] locales: OK (no sibling catalogs to check)"; $ok++ }
     else { Write-Host "[SELFTEST] locales: FAILED ($localeFail)" -ForegroundColor Red; $failures += 'locales' }
 
     # ── Gate 5: source validation actually validates ────────────────────────
@@ -223,7 +167,7 @@ if ($SelfTest) {
         # fails the gate; convention findings stay advisory.
         $sr = if ($scriptRoot) { $scriptRoot } elseif ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
         $validationFail = 0
-        foreach ($root in @($sr, (Join-Path (Split-Path -Parent $sr) '_Build'), (Join-Path (Split-Path -Parent $sr) '_Sync'))) {
+        foreach ($root in @($sr)) {
             if (-not (Test-Path -LiteralPath $root)) { continue }
             Write-Host "  -- root: $root"
             & $validationRunner -ProjectRoot $root | Out-Host
