@@ -61,7 +61,13 @@ function Invoke-ProjectTests {
             try {
                 if (Test-Path (Join-Path $ProjectDir 'package.json')) {
                     $pkg = Get-Content (Join-Path $ProjectDir 'package.json') -Raw | ConvertFrom-Json
-                    if ($pkg.scripts -and $pkg.scripts.test) { & npm test 2>&1; $exitCode = $LASTEXITCODE }
+                    if ($pkg.scripts -and $pkg.scripts.test) {
+                        # Run the test runner directly via node to avoid npm's
+                        # exit-code wrapping on Windows, which can report a
+                        # non-zero code even when every test passes.
+                        & node scripts/run-tests.mjs 2>&1
+                        $exitCode = $LASTEXITCODE
+                    }
                     else { Write-Host "No test script in package.json"; $exitCode = 0 }
                 }
             } finally { Pop-Location }
