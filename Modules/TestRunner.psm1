@@ -93,7 +93,29 @@ function Invoke-ProjectTests {
             try { & gradle test 2>&1; $exitCode = $LASTEXITCODE } finally { Pop-Location }
         }
           'powershell' {
-              if (Get-Command Invoke-Pester -ErrorAction SilentlyContinue) {
+            # A PROJECT THAT SHIPS ITS OWN RUNNER owns its test execution: it
+            # knows how its scopes are isolated and which gates it enforces
+            # (skip budget, coverage floor, ...). Running every *.Tests.ps1 in
+            # ONE Pester session is only correct for a FLAT project. For a
+            # scope-isolated project it produced false failures - module-global
+            # state leaking from one file into the next - and the harness had no
+            # way to know that, because it never asked the project.
+            #
+            # The project runner is therefore detected and DELEGATED to, and its
+            # exit code is the verdict. The harness adds no arguments: the
+            # project owns its own gates.
+            $projectRunner = $null
+            foreach ($candidate in @('Tests/Run-CoreTests.ps1', 'Tests/Run-Tests.ps1', 'run-tests.ps1', 'Tests/Run-Tests.psm1')) {
+                $probe = Join-Path $ProjectDir $candidate
+                if (Test-Path -LiteralPath $probe -PathType Leaf) { $projectRunner = $probe; break }
+            }
+            if ($projectRunner) {
+                Write-Host ("Project runner detected: {0}" -f $projectRunner)
+                Write-Host 'Delegating the run to it - the project owns its scopes and its gates.'
+                $psExe = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh' } else { 'powershell' }
+                & $psExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $projectRunner 2>&1 | Out-Host
+                $exitCode = [int]$LASTEXITCODE
+            } elseif (Get-Command Invoke-Pester -ErrorAction SilentlyContinue) {
                   $tests = Get-ChildItem -Path $ProjectDir -Recurse -Filter '*.Tests.ps1' -ErrorAction SilentlyContinue
                   if ($tests) {
                       # The exit code used to be forced to 0, so a Pester run
