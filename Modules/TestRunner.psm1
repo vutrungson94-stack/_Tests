@@ -5,7 +5,7 @@
 # The typed run context was an orphan module: nothing imported it and the
 # runner tracked its counters in loose variables. It is the run's state
 # object, so it is wired in here.
-$testContextPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'Core\TestContext.psm1'
+$testContextPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'Core/TestContext.psm1'
 if (Test-Path -LiteralPath $testContextPath) {
     Import-Module $testContextPath -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
 }

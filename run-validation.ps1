@@ -32,7 +32,7 @@ $ErrorActionPreference = 'Stop'
 
 # --- Resolve paths dynamically ---
 $ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
-$ModulePath = Join-Path $ScriptDir 'Helpers\ValidationHelpers.psm1'
+$ModulePath = Join-Path $ScriptDir 'Helpers/ValidationHelpers.psm1'
 
 if (-not (Test-Path -LiteralPath $ModulePath)) {
     Write-Error "ValidationHelpers module not found at: $ModulePath"

@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env pwsh
+#!/usr/bin/env pwsh
 <#
 .SYNOPSIS
 Pro interactive test runner - Multi-Language Edition (Synced with MkTest & Helpers)
@@ -521,7 +521,7 @@ function Invoke-NonPesterTest {
 function Invoke-GenerateTests {
     $mkTestPath = Join-Path $scriptDir "MkTest.ps1"
     if (-not (Test-Path $mkTestPath)) {
-        $mkTestPath = Join-Path $scriptDir "Tools\MkTest.ps1"
+        $mkTestPath = Join-Path $scriptDir "Tools/MkTest.ps1"
     }
     
     $projRoot = Find-ProjectRoot -StartPath $testOutputDir

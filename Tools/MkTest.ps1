@@ -104,7 +104,7 @@ $SourceCodeExtensions = @('.cs', '.ts', '.js', '.py')
 $ConfigExtensions     = @('.json', '.xml', '.yaml', '.yml')
 
 # Optional helper module (if exists)
-$script:PSAnalyzerHelper = Join-Path (Split-Path $PSScriptRoot -Parent) "Helpers\analyzer-ps.psm1"
+$script:PSAnalyzerHelper = Join-Path (Split-Path $PSScriptRoot -Parent) "Helpers/analyzer-ps.psm1"
 if (Test-Path $script:PSAnalyzerHelper) {
     try { Import-Module $script:PSAnalyzerHelper -Force -ErrorAction SilentlyContinue } catch {}
 }
@@ -306,14 +306,14 @@ function New-PowerShellTest {
     $relFromRoot = Get-RelativePath -BasePath $projectRootAbs -TargetPath $sourceAbs
     $relFromRootNorm = ($relFromRoot -replace '\\', '/')
 
-    # The tool root is the FIRST segment of the source path ('_Build/...',
-    # '_Sync/...', '_Tests/...'). The generated test needs TWO roots and
-    # conflating them is what let the build write outside the system:
-    # $global:ScriptRoot was the PROJECT (workspace) root, so every artifact
-    # resolver that anchors on the tool root (logs, reports, state, cache)
-    # wrote into the workspace, and the version manifest - which climbs one
-    # level further - landed next to it. ScriptRoot must be the TOOL root;
-    # the project root stays available for source lookup only.
+    # The tool root is the FIRST segment of the source path. The generated test
+    # needs TWO roots and conflating them is what let the build write outside
+    # the system: $global:ScriptRoot was the PROJECT (workspace) root, so every
+    # artifact resolver that anchors on the tool root (logs, reports, state,
+    # cache) wrote into the workspace, and the version manifest - which climbs
+    # one level further - landed next to it. ScriptRoot must be the TOOL root;
+    # the project root stays available for source lookup only. The segment is
+    # derived from the supplied path, never from a hardcoded tool name.
     $toolDirName = ''
     $relRest = $relFromRootNorm
     if ($relFromRootNorm -match '^([^/]+)/(.+)$') {
@@ -396,7 +396,7 @@ function Get-CSharpAnalysis {
         } catch { return $null }
     }
 
-    $project = Join-Path $script:HelpersDir 'Analyzer.CSharp\Analyzer.CSharp.csproj'
+    $project = Join-Path $script:HelpersDir 'Analyzer.CSharp/Analyzer.CSharp.csproj'
     if (-not (Test-Path -LiteralPath $project)) { return $null }
     $dotnet = Get-Command dotnet -ErrorAction SilentlyContinue
     if (-not $dotnet) { return $null }
@@ -530,16 +530,20 @@ Describe '$FileName' {
         } elseif (`$path -match '\.xml$') {
             { [xml](Get-Content `$path -Raw) } | Should -Not -Throw
         } else {
-            # yaml/yml: real structural sanity when the shared _Sync validator
-            # is reachable from the project; existence-only otherwise.
+            # yaml/yml: real structural sanity when a shared validator is
+            # reachable from the project; existence-only otherwise.
             # An existence check validated nothing and every editor knew it -
             # a broken workflow passed here for months before it failed CI.
             `$probe = `$PSScriptRoot
             `$sanityModule = `$null
             for (`$i = 0; `$i -lt 4 -and -not `$sanityModule; `$i++) {
                 `$probe = Split-Path -Parent `$probe
-                `$candidate = Join-Path `$probe '_Sync\Modules\YamlSanity.psm1'
-                if (Test-Path `$candidate) { `$sanityModule = `$candidate }
+                if (-not `$probe) { break }
+                `$candidates = @((Join-Path `$probe 'Modules/YamlSanity.psm1'))
+                `$candidates += @(Get-ChildItem -LiteralPath `$probe -Directory -ErrorAction SilentlyContinue | ForEach-Object { Join-Path `$_.FullName 'Modules/YamlSanity.psm1' })
+                foreach (`$candidate in `$candidates) {
+                    if (Test-Path -LiteralPath `$candidate -PathType Leaf) { `$sanityModule = `$candidate; break }
+                }
             }
             if (Test-Path `$sanityModule) {
                 Import-Module `$sanityModule -Force -DisableNameChecking -ErrorAction SilentlyContinue

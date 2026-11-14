@@ -5,7 +5,7 @@ Set-StrictMode -Version 1.0
 
 BeforeAll {
     $script:PmTestsRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-    $script:PmHelper = Join-Path $script:PmTestsRoot 'Helpers\ProcessMetrics.psm1'
+    $script:PmHelper = Join-Path $script:PmTestsRoot 'Helpers/ProcessMetrics.psm1'
     Import-Module $script:PmHelper -Force -Global -DisableNameChecking -ErrorAction Stop
 }
 

@@ -10,7 +10,7 @@ Clear-TestArtifacts -Root $TestsRoot
 Clear-TestArtifacts -Root $ProjectRoot
 $ProjectRoot = Split-Path $TestsRoot -Parent
 $TestDir = Join-Path $TestsRoot "Tests"
-if ($TestName) { $TestDir = Join-Path $TestsRoot "Tests\$TestName.ps1" }
+if ($TestName) { $TestDir = Join-Path $TestsRoot "Tests/$TestName.ps1" }
 $tests = @(Get-ChildItem $TestDir -Filter "*.Tests.ps1" | Select-Object -ExpandProperty FullName)
 if ($tests.Count -eq 0) { Write-Host "[PARALLEL] No test files found" -ForegroundColor Yellow; return }
 $jobResults = @()

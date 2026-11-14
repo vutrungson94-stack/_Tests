@@ -5,8 +5,8 @@ function Find-ProjectRoot {
     $fileMarkers = @('.git', '*.sln', 'package.json', 'build.gradle', 'build.gradle.kts',
                      'pubspec.yaml', 'pyproject.toml', 'setup.py', 'Cargo.toml',
                      'CMakeLists.txt', 'Makefile', 'go.mod', 'pom.xml')
-    $buildDirNames = @('_Build', 'build', 'Build', 'dist', 'bin', 'obj',
-                       'publish', 'out', 'output', 'Tools', 'tools', 'src', 'Src', '_Tests')
+    $buildDirNames = @('build', 'Build', 'dist', 'bin', 'obj',
+                       'publish', 'out', 'output', 'Tools', 'tools', 'src', 'Src')
     $dir = if (Test-Path $StartPath -PathType Container) { $StartPath } else { Split-Path $StartPath -Parent }
     if ([string]::IsNullOrWhiteSpace($dir)) { return $null }
     while (-not [string]::IsNullOrWhiteSpace($dir) -and $dir.Length -gt 3) {

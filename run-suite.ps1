@@ -3,26 +3,25 @@
 .SYNOPSIS
     Runs the harness test suite with per-tool process isolation.
 .DESCRIPTION
-    The _Build and _Sync tools export the SAME command names into the
-    global namespace - Write-Log, Write-SubLog, Write-Info, Write-Warn,
+    The tools under test export the SAME command names into the global
+    namespace - Write-Log, Write-SubLog, Write-Info, Write-Warn,
     Resolve-SafeColor, Show-Header and more than a dozen others. The harness
     ran every test file in one PowerShell session, so whichever tool imported
     its modules last decided what those commands meant. That made the suite
     order-dependent: Cleanup.Tests.ps1 passed on its own and failed in the
-    full run, because Build.Tests.ps1 had already imported _Build's
-    Logging.psm1 and its -Force import removed the instance the _Sync
-    bootstrap had installed.
+    full run, because another tool's Logging.psm1 had already replaced the
+    logger instance the first bootstrap installed.
 
     Each tool is therefore exercised in its own child process, the same way
-    _Build's own runner isolates its state-sensitive scopes. The harness
-    tests (which touch no tool module) run in a third process.
+    the build tool's own runner isolates its state-sensitive scopes. Grouping
+    follows the actual folder layout, not a hardcoded tool name.
 
     The exit code is the OR of every group: a single failing test in any
     group fails the whole suite. This is the gate the CI job asserts on.
 .EXAMPLE
     .\run-suite.ps1
 .EXAMPLE
-    .\run-suite.ps1 -Group _Sync
+    .\run-suite.ps1 -Group <ToolFolder>
 #>
 [CmdletBinding()]
 param(
@@ -53,20 +52,26 @@ foreach ($p in $Path) {
 if ($files.Count -eq 0) { Write-Host "No test files found."; exit 1 }
 
 # ── Group by the tool each file exercises ─────────────────────────────────
-# A file belongs to a tool when it imports that tool's modules. The harness
-# own tests (no tool module) form their own group.
-$groups = @{ '_Build' = @(); '_Sync' = @(); 'harness' = @() }
+# Group by the folder that owns the Tests directory (the tool root). No tool
+# name is hardcoded: a project can be renamed, embedded or moved and the
+# isolation still follows the actual layout.
+$groups = [ordered]@{}
 foreach ($f in $files) {
-    $text = [System.IO.File]::ReadAllText($f.FullName)
-    $isBuild = $text -match '_Build'
-    $isSync = $text -match '_Sync'
-    if ($isBuild -and -not $isSync) { $groups['_Build'] += $f.FullName }
-    elseif ($isSync -and -not $isBuild) { $groups['_Sync'] += $f.FullName }
-    else { $groups['harness'] += $f.FullName }
+    $probe = Split-Path $f.FullName -Parent
+    $testsDir = $null
+    while ($probe -and (Split-Path $probe -Leaf) -and $probe.Length -gt 3) {
+        if ((Split-Path $probe -Leaf) -in @('Tests', 'tests')) { $testsDir = $probe; break }
+        $probe = Split-Path $probe -Parent
+    }
+    $ownerRoot = if ($testsDir) { Split-Path $testsDir -Parent } else { Split-Path $f.FullName -Parent }
+    $groupName = Split-Path $ownerRoot -Leaf
+    if ([string]::IsNullOrWhiteSpace($groupName)) { $groupName = 'suite' }
+    if (-not $groups.Contains($groupName)) { $groups[$groupName] = @() }
+    $groups[$groupName] += $f.FullName
 }
 
 # ── Run each group in its own process ─────────────────────────────────────
-$order = @('_Build', '_Sync', 'harness')
+$order = @($groups.Keys | Sort-Object)
 $totalPassed = 0; $totalFailed = 0; $totalSkipped = 0; $failedGroups = @()
 
 foreach ($g in $order) {

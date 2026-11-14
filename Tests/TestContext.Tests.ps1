@@ -5,7 +5,7 @@ Set-StrictMode -Version 1.0
 
 BeforeAll {
     $script:TcRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-    $script:TcModule = Join-Path $script:TcRoot 'Core\TestContext.psm1'
+    $script:TcModule = Join-Path $script:TcRoot 'Core/TestContext.psm1'
     Import-Module $script:TcModule -Force -Global -DisableNameChecking -ErrorAction Stop
 }
 

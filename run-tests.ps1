@@ -59,13 +59,12 @@ if ($TestName) {
     $testScript = @($TestsPath)
 }
 
-# The two tools export the SAME command names into the global namespace
-# (Write-Log, Write-SubLog, Write-Info, ...). Running every test file in
-# one session made the suite order-dependent: Cleanup.Tests.ps1 passed on
-# its own and failed in the full run, because another file had already
-# imported _Build's Logging.psm1 and its -Force import removed the instance
-# the _Sync bootstrap had installed. The suite runner therefore executes
-# each tool in its own child process and reports the OR of the results.
+# The tools under test export the SAME command names into the global namespace
+# (Write-Log, Write-SubLog, Write-Info, ...). Running every test file in one
+# session made the suite order-dependent: Cleanup.Tests.ps1 passed on its own
+# and failed in the full run because another tool's Logging.psm1 had already
+# replaced the logger instance. The suite runner therefore executes each tool
+# in its own child process and reports the OR of the results.
 $suiteRunner = Join-Path $TestsRoot 'run-suite.ps1'
 if (-not $TestName -and (Test-Path -LiteralPath $suiteRunner)) {
     & $suiteRunner -Path $testScript
@@ -75,14 +74,18 @@ if (-not $TestName -and (Test-Path -LiteralPath $suiteRunner)) {
 $config = [PesterConfiguration]::Default
 $config.Run.Path = $testScript
 $config.Run.Exit = $true
-if ($Coverage -and (Test-Path -LiteralPath (Join-Path (Join-Path $ProjectRoot '_Build') 'Modules'))) {
+# Discover coverage roots from the project layout. No tool folder is named here.
+$coveragePaths = @(Get-ChildItem -LiteralPath $ProjectRoot -Directory -ErrorAction SilentlyContinue | Where-Object {
+    Test-Path -LiteralPath (Join-Path $_.FullName 'Modules') -PathType Container
+} | ForEach-Object { Join-Path $_.FullName 'Modules' })
+if ($Coverage -and $coveragePaths.Count -gt 0) {
     $config.CodeCoverage.Enabled = $true
     $config.CodeCoverage.OutputPath = Join-Path $TestsRoot 'coverage.xml'
     $config.CodeCoverage.CoveragePercentTarget = 55
-    $config.CodeCoverage.Path = @((Join-Path (Join-Path $ProjectRoot '_Build') 'Modules'))
-    Write-Host "[COVERAGE] Enabled for: _Build Modules" -ForegroundColor Cyan
+    $config.CodeCoverage.Path = $coveragePaths
+    Write-Host ("[COVERAGE] Enabled for: " + (($coveragePaths | ForEach-Object { Split-Path (Split-Path $_ -Parent) -Leaf }) -join ', ')) -ForegroundColor Cyan
 } elseif ($Coverage) {
-    Write-Host "Coverage skipped: _Build Modules not present." -ForegroundColor Yellow
+    Write-Host "Coverage skipped: no Modules directory found under $ProjectRoot." -ForegroundColor Yellow
 }
 Invoke-Pester -Configuration $config
 

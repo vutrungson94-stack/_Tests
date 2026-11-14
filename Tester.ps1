@@ -1,6 +1,6 @@
 #!/usr/bin/env pwsh
 # Thin wrapper that runs the harness suite in _Tests/Tests against the sibling
-# _Build/_Sync tools. Modes: sequential | parallel | incremental | quality | all.
+# tools. Modes: sequential | parallel | incremental | quality | all.
 #
 # The self-test gates live elsewhere: run  .\gtest.ps1 -SelfTest  for the seven
 # gates (parse / config / imports / hygiene / locales / validation / suite).
@@ -16,7 +16,7 @@ Set-StrictMode -Version 1.0
 
 $TestsRoot = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
 $ProjectRoot = Split-Path $TestsRoot -Parent
-# The project root is the WORKSPACE (the folder that holds _Build/_Sync/_Tests).
+# The project root is the WORKSPACE (the folder that holds the tool folders).
 # It is published as $global:ProjectRoot for source lookups only. It must NOT
 # be published as $global:ScriptRoot: that name means "tool root" to every
 # artifact resolver (logs, reports, state, cache, version manifest), so a
@@ -30,26 +30,23 @@ if (-not $pester -or $pester.Version.Major -lt 5) {
 }
 Import-Module Pester -MinimumVersion 5.0.0 -EA Stop
 $testDir = Join-Path $TestsRoot "Tests"
-if ($TestName) { $testDir = Join-Path $TestsRoot "Tests\$TestName.ps1" }
+if ($TestName) { $testDir = Join-Path $TestsRoot "Tests/$TestName.ps1" }
 if (-not (Test-Path $testDir)) { Write-Error "Test path not found: $testDir"; exit 1 }
 $config = [PesterConfiguration]::Default
 $config.Run.Path = $testDir
 $config.Run.Exit = if ($TestName) { $false } else { $true }
-# Coverage ratchet, not an aspiration. The old 85% target was unreachable: the
-# full _Build suite measures ~57% of Module commands, so -Coverage/-Mode quality
-# could never pass. 55 is the measured floor minus a small margin; raise it when
-# tests move the number, never lower it to go green.
+# Coverage ratchet, not an aspiration. 55 is the measured floor minus a small
+# margin; raise it when tests move the number, never lower it to go green.
 $coverageTarget = 55
 if ($Coverage) {
     $config.CodeCoverage.Enabled = $true
     $config.CodeCoverage.OutputPath = Join-Path $TestsRoot "coverage.xml"
     $config.CodeCoverage.CoveragePercentTarget = $coverageTarget
-    # Join-Path, not a literal '_Build\Modules': a backslash is a legal filename
-    # character on POSIX, so the literal resolved to nothing there and the
-    # coverage run measured zero commands.
-if (Test-Path -LiteralPath (Join-Path (Join-Path $ProjectRoot '_Build') 'Modules')) {
-    $config.CodeCoverage.Path = @((Join-Path (Join-Path $ProjectRoot '_Build') 'Modules'))
-}
+    # Discover module roots from the layout; no tool folder is hardcoded.
+    $coveragePaths = @(Get-ChildItem -LiteralPath $ProjectRoot -Directory -ErrorAction SilentlyContinue | Where-Object {
+        Test-Path -LiteralPath (Join-Path $_.FullName 'Modules') -PathType Container
+    } | ForEach-Object { Join-Path $_.FullName 'Modules' })
+    if ($coveragePaths.Count -gt 0) { $config.CodeCoverage.Path = $coveragePaths }
 }
 switch ($Mode) {
     'sequential' {

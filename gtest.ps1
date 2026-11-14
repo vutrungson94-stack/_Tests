@@ -1,4 +1,4 @@
-﻿# ============================================================================
+# ============================================================================
 # gtest - Portable Test Runner
 # ============================================================================
 <#
@@ -30,7 +30,7 @@ Set-StrictMode -Version 1.0
 $scriptRoot = $PSScriptRoot
 
 # Locale support (i18n) - load the Locale module if present.
-$localeModulePath = Join-Path $scriptRoot 'Modules\Locale.psm1'
+$localeModulePath = Join-Path $scriptRoot 'Modules/Locale.psm1'
 if (Test-Path -LiteralPath $localeModulePath) {
     Import-Module $localeModulePath -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
 }
@@ -73,10 +73,10 @@ if ($SyntaxCheck) {
 }
 
 # ── Tool resolution ──────────────────────────────────────────────────────────
-# _Tests exercises the _Build and _Sync tools. It used to carry a vendored
-# copy of ten of their modules plus all seven locale catalogs - 1.09 MB of
-# frozen code whose four largest copies could not even be imported. The real
-# modules are consumed now, through a single resolver.
+# The harness exercises the sibling tools generically. It used to carry a
+# vendored copy of ten of their modules plus all seven locale catalogs -
+# 1.09 MB of frozen code whose four largest copies could not even be imported.
+# The real modules are consumed now, through a single resolver.
 if ($SelfTest) {
     $ok = 0; $failures = @()
 
@@ -126,14 +126,14 @@ if ($SelfTest) {
     # ── Gate 3: the modules the harness depends on import cleanly ────────────
     $importFail = 0
     $imported = @()
-    try { Import-Module (Join-Path $scriptRoot 'Modules\TestRunner.psm1') -Force -Global -DisableNameChecking -ErrorAction Stop; $imported += 'TestRunner.psm1' }
+    try { Import-Module (Join-Path $scriptRoot 'Modules/TestRunner.psm1') -Force -Global -DisableNameChecking -ErrorAction Stop; $imported += 'TestRunner.psm1' }
     catch { $importFail++; Write-Host "  import failed: _Tests/Modules/TestRunner.psm1 - $($_.Exception.Message)" -ForegroundColor Red }
     if ($importFail -eq 0) { Write-Host "[SELFTEST] imports: OK ($($imported.Count) module(s))"; $ok++ }
     else { Write-Host "[SELFTEST] imports: FAILED ($importFail)" -ForegroundColor Red; $failures += 'imports' }
 
     # Gate: process metrics (orphan / duplicate / hardcoded paths) must not regress.
     try {
-        Import-Module (Join-Path $scriptRoot 'Helpers\ProcessMetrics.psm1') -Force -Global -DisableNameChecking -ErrorAction Stop
+        Import-Module (Join-Path $scriptRoot 'Helpers/ProcessMetrics.psm1') -Force -Global -DisableNameChecking -ErrorAction Stop
         $pm = Get-TestProcessMetrics -ToolRoot $scriptRoot
         $cmp = Compare-TestProcessTrend -Metrics $pm -ToolRoot $scriptRoot
         if (-not $cmp.HasFloor) { throw 'no process-baseline.json' }
@@ -187,7 +187,7 @@ if ($SelfTest) {
     # ── Gate 6: the harness Pester suite actually passes ──────────────────────
     # This is the gate that makes the harness worth running: the suite in
     # Tests/ is executed and a single failing test fails the whole gate.
-    # The suite runs per tool in its own process, because _Build and _Sync
+    # The suite runs per tool in its own process, because the tools under test
     # export the same command names into one global namespace.
     $suiteRunner = Join-Path $scriptRoot 'run-suite.ps1'
     if (-not (Test-Path -LiteralPath $suiteRunner)) {
@@ -216,7 +216,7 @@ if ($SelfTest) {
 }
 
 # ── Normal mode: run the target project's tests ──────────────────────────────
-$tr = Join-Path $scriptRoot 'Modules\TestRunner.psm1'
+$tr = Join-Path $scriptRoot 'Modules/TestRunner.psm1'
 if (-not (Test-Path -LiteralPath $tr)) { Write-Host "TestRunner module missing"; exit 1 }
 Import-Module $tr -Global -DisableNameChecking -ErrorAction Stop
 
@@ -231,21 +231,27 @@ try {
         if ($cfg -and $cfg.project -and $cfg.project.gitignorePatterns) { $patterns = @($cfg.project.gitignorePatterns) }
         $proj = $Project
         if ([string]::IsNullOrWhiteSpace($proj)) { $proj = (Get-Location).Path }
-        # The project patterns include the platform tool folders (_Build/, _Sync/,
-    # _Tests/). Writing them into a TOOL's own .gitignore makes the tool
-    # ignore its own source, and the repository then commits none of the
-    # code. The auto-add therefore only runs for a real project directory.
-    $toolFolderNames = @('_Build', '_Sync', '_Tests')
-    $resolvedProj = $null
-    try { $resolvedProj = (Resolve-Path -LiteralPath $proj -ErrorAction Stop).Path } catch { }
-    $projSegments = @()
-    if ($resolvedProj) { $projSegments = @(($resolvedProj -replace '\\', '/') -split '/') }
-    $insideToolFolder = @($projSegments | Where-Object { $_ -in $toolFolderNames }).Count -gt 0
-    $holdsPlatformFolders = @($toolFolderNames | Where-Object { Test-Path -LiteralPath (Join-Path $proj $_) -PathType Container }).Count -gt 0
-    if ($holdsPlatformFolders -and -not $insideToolFolder) {
-        $patterns = @($patterns | Where-Object { ([string]$_).Trim().TrimEnd('/') -notin $toolFolderNames })
-    }
-    if ($patterns.Count -gt 0 -and -not $insideToolFolder -and (Test-Path -LiteralPath $proj -PathType Container)) {
+        # Never write the harness patterns into a tool's own repository or into a
+        # workspace root that merely holds several nested repositories. The
+        # check follows the layout; no sibling tool name is hardcoded.
+        $resolvedProj = $null
+        try { $resolvedProj = (Resolve-Path -LiteralPath $proj -ErrorAction Stop).Path } catch { }
+        $isToolTree = $false
+        $scan = $resolvedProj
+        while ($scan) {
+            if ((Test-Path -LiteralPath (Join-Path $scan 'Modules') -PathType Container) -and
+                (Test-Path -LiteralPath (Join-Path $scan 'Tests') -PathType Container) -and
+                (Test-Path -LiteralPath (Join-Path $scan '.git'))) { $isToolTree = $true; break }
+            $parent = Split-Path $scan -Parent
+            if ([string]::IsNullOrWhiteSpace($parent) -or $parent -eq $scan) { break }
+            $scan = $parent
+        }
+        $isWorkspaceRoot = $false
+        if ($resolvedProj -and -not (Test-Path -LiteralPath (Join-Path $resolvedProj '.git'))) {
+            $nested = @(Get-ChildItem -LiteralPath $resolvedProj -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName '.git') }).Count
+            $isWorkspaceRoot = ($nested -ge 2)
+        }
+        if ($patterns.Count -gt 0 -and -not $isToolTree -and -not $isWorkspaceRoot -and (Test-Path -LiteralPath $proj -PathType Container)) {
             $gi = Join-Path $proj '.gitignore'
             $existingText = ''
             if (Test-Path -LiteralPath $gi -PathType Leaf) { $existingText = [System.IO.File]::ReadAllText($gi) }
@@ -271,7 +277,7 @@ try {
 } catch { }
 
 # Generic validation for any target project: catch syntax/config issues before
-# running its tests. This is not limited to _Build/_Sync.
+# running its tests. This is not limited to a particular tool.
 $validationRoot = if ([string]::IsNullOrWhiteSpace($Project)) { (Get-Location).Path } else { $Project }
 $validationRunner = Join-Path $scriptRoot 'run-validation.ps1'
 if ((Test-Path -LiteralPath $validationRunner -PathType Leaf) -and (Test-Path -LiteralPath $validationRoot -PathType Container)) {

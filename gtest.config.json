@@ -1,9 +1,6 @@
 {
   "project": {
     "gitignorePatterns": [
-      "_Build/",
-      "_Sync/",
-      "_Tests/",
       "node_modules/",
       "bin/",
       "obj/",
