@@ -124,11 +124,34 @@ function scanForUsedKeys(projectRoot, keysToFind) {
             if (fs.statSync(fullPath).isDirectory()) {
                 if (file !== 'locales' && file !== 'node_modules') walk(fullPath);
             } else if (file.endsWith('.html') || file.endsWith('.js') || file.endsWith('.mjs')) {
-                if (file === 'i18n.js' || file === 'pages.js') continue;
                 const content = fs.readFileSync(fullPath, 'utf8');
                 for (const key of keysToFind) {
-                    if (content.includes(key)) {
-                        usedKeys.add(key);
+                    const quotes = ["'", '"'];
+                    for (const q of quotes) {
+                        const searchStr = `${q}${key}${q}`;
+                        let pos = content.indexOf(searchStr);
+                        while (pos !== -1) {
+                            const nextCharPos = pos + searchStr.length;
+                            let isDefinition = false;
+                            for (let i = nextCharPos; i < content.length && content[i] === ' '; i++) {
+                                if (content[i] === ':') {
+                                    isDefinition = true;
+                                    break;
+                                }
+                            }
+                            if (!isDefinition) {
+                                usedKeys.add(key);
+                                break;
+                            }
+                            pos = content.indexOf(searchStr, pos + 1);
+                        }
+                    }
+                    if (content.includes(`data-i18n="` + key + '"`) || 
+                        content.includes(`data-i18n-attr="` + key + '"`) || 
+                        content.includes(`data-i18n-attr="`) {
+                        if (content.includes(`:${key}"`)) {
+                            usedKeys.add(key);
+                        }
                     }
                 }
             }
