@@ -288,6 +288,30 @@ if ((Test-Path -LiteralPath $validationRunner -PathType Leaf) -and (Test-Path -L
     }
 }
 
+# Enterprise L5 hygiene ratchet for the target project. C# projects are measured
+# on the CURRENT tree through the Roslyn-based EnterpriseHygiene module
+# (hardcode / orphan / duplication) and compared with the committed envelope in
+# Tests/enterprise-baselines/. Non-C# projects skip with a message; a missing
+# baseline or a regression fails the gate - it is never downgraded to a warning.
+$hygieneModulePath = Join-Path $scriptRoot 'Helpers/EnterpriseHygiene.psm1'
+if (Test-Path -LiteralPath $hygieneModulePath -PathType Leaf) {
+    try {
+        Import-Module $hygieneModulePath -Force -Global -DisableNameChecking -ErrorAction Stop
+        $hyg = Invoke-EnterpriseProjectGate -ProjectRoot $validationRoot
+        if ($hyg.Skipped) {
+            Write-Host "[GTEST] enterprise hygiene: $($hyg.Reason)"
+        } elseif ($hyg.Pass) {
+            Write-Host "[GTEST] enterprise hygiene: OK (within measured envelope)"
+        } else {
+            Write-Host "[GTEST] enterprise hygiene: FAILED - $($hyg.Reason)" -ForegroundColor Red
+            exit 1
+        }
+    } catch {
+        Write-Host "[GTEST] enterprise hygiene: FAILED - $($_.Exception.Message)" -ForegroundColor Red
+        exit 1
+    }
+}
+
 $exitCode = 0
 try {
     $exitCode = Start-GTest -Project $Project -Type $Type -NonInteractive:$NonInteractive

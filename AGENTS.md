@@ -1,0 +1,154 @@
+# AGENTS.md — instructions for humans and AI assistants (`_Tests`)
+
+`_Tests/` is the shared test harness of the SonVuDev L5 toolchain. It runs the tests of
+almost any target project (dotnet, node, python, go, rust, java, powershell) AND its own
+self-test gates. It is a **tool**, not an application — a defect here breaks every project
+that verifies through it, so the rules below are as strict as `_Build/AGENTS.md`'s.
+When this file and `README.md` disagree, this file wins.
+
+Read this file before changing anything under this directory.
+
+## 1. Scope discipline
+
+- Fix only what was asked. No drive-by rewrites, no reformatting untouched code.
+- One owner per concept — search before you write:
+  - the gates live in `gtest.ps1`
+  - enterprise C# hygiene metrics and the baseline ratchet live in `Helpers/EnterpriseHygiene.psm1`
+  - project-type detection and Pester discovery live in `Tester.ps1`
+  - locale catalogs live in `Locales/`
+  - config defaults/keys live in `gtest.config.json` + `gtest.config.schema.json` — every
+    key must be consumed; a key nothing reads is a finding.
+- The `-SelfTest` output shape is a contract: gate names, the `[SELFTEST]` tag,
+  `[SELFTEST] RESULT: PASS (N gate(s) passed)` and the process exit code are consumed by
+  docs, CI and other repositories. Never rename a gate or reword the verdict line without
+  updating every consumer.
+- **Never weaken a gate, floor, ceiling or baseline to get green.** If a gate is provably
+  wrong: revert, analyze, document the reason in this file first, then adjust the gate with
+  a commit message explaining why it was wrong.
+- No fake test projects or skipped validation just to "un-red" a run. Skipping with a printed
+  reason (e.g. `Skipping dotnet test`) is a PASS by design.
+- Cross-platform: Windows / Linux / macOS / WSL. `Join-Path` / `Split-Path`; no machine
+  paths in code; UTF-8 for every read/write; shipped scripts that contain non-ASCII bytes
+  must start with a UTF-8 BOM (PS 5.1 decodes a BOM-less UTF-8 file as ANSI — the fork in
+  the encoding eats the closing `}`).
+- Comments in English. User-facing verdicts keep the existing message style.
+
+## 2. The mandatory loop
+
+1. **Analyse** — read the touched module and the failing log; write down which gates were
+   red BEFORE your change (baseline).
+2. **Design** — smallest safe change; reuse the single owner.
+3. **Implement** — gates go green by fixing causes, never by editing numbers.
+4. **Verify**, in order:
+   ```powershell
+   pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ./gtest.ps1 -SelfTest
+   pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ./gtest.ps1 -Project "<project>" -NonInteractive
+   ```
+   - `-SelfTest` must exit 0 before anything else.
+   - `-Project` for a compliant C# project prints `Summary: 6/6 passed, 0 failed`,
+     `=== Exit code: 0 ===` and `[GTEST] enterprise hygiene: OK (within measured envelope)`.
+   - **Do NOT run `gtest -Project .` against `_Build`.** Its suite is scope-isolated on
+     purpose; one shared Pester session leaks module state and produces ~16 false failures.
+     Use `D:\HOC_TAP\backup\_Build\Tests\Run-CoreTests.ps1 -Scope All -StrictSkips`.
+5. **Consumer check** — after changing this harness, re-run `gtest -Project` for **every**
+   known consumer (LamToanLop1 today) and re-sync it. The harness change is only "done"
+   when all consumers still pass.
+6. **Sync**:
+   ```powershell
+   pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "..\_Sync\gsync.ps1" -Project . -Yes -NonInteractive
+   ```
+   then verify with `git log --oneline -3` against the remote.
+
+## 3. The gates
+
+`-SelfTest` (exit 0 only when all 7 pass):
+
+1. `parse` — every shipped file parses
+2. `config` — `gtest.config.json` is valid + matches the schema; every key consumed
+3. `imports` — harness modules import cleanly
+4. `hygiene` — module hygiene metrics at parity
+5. `locales` — tool catalogs at parity (no sibling catalogs → skip gate)
+6. `validation` — source validation actually validates real sources
+7. `suite` — the harness Pester suite (`Tests/*.Tests.ps1`) passes
+
+`-Project <path>` additionally runs (and is what target projects use):
+- project-type detection (dotnet / node / python / go / rust / java-maven / java-gradle / powershell / auto)
+- `dotnet test` when a `*.Tests.csproj` exists (LamToanLop1 has none — explicit skip is expected)
+- the project's Pester suite, if any, through the same session
+- the **enterprise hygiene ratchet** for C# targets (see §4)
+
+`-SyntaxCheck`, `-ValidateSyntax` and `-Help` are individual slices of the same logic.
+
+## 4. Enterprise hygiene gate (Roslyn-based)
+
+Owner: `Helpers/EnterpriseHygiene.psm1` — exports `Get-EnterpriseProjectLanguage`,
+`Get-EnterpriseCSharpMetrics`, `New-EnterpriseBaseline`, `Invoke-EnterpriseProjectGate`.
+
+Ratchet model:
+
+- Measurement runs **live against the current tree**, never against old reports.
+- Committed baselines live in `Tests/enterprise-baselines/<ProjectFolderName>.json`, keyed
+  by the **folder name only** (never a machine path). Per class of finding, the envelope =
+  an adoption FLOOR (rounded DOWN) and a ceiling = the current offender count.
+- The tool's own per-stream envelope lives in `Tests/enterprise-baseline.json`
+  (`EnterpriseRegression.Tests.ps1` suite; streams `_Build`, `_Sync`, `_Tests`).
+- **Never raise a floor to make a run green.** Raise a floor only when measured findings
+  have shrunk — that is the ratchet's direction. Record the measurement in the commit.
+- A missing committed baseline for a declared-C# project is a **FAILURE**: the envelope must
+  be measured before it can be enforced. Measure a new C# project with:
+  ```powershell
+  Import-Module ./Helpers/EnterpriseHygiene.psm1 -Force
+  New-EnterpriseBaseline -ProjectRoot "<project path>"
+  ```
+  and commit `Tests/enterprise-baselines/<name>.json` in the same change.
+- Unsupported language, missing Roslyn / missing .NET SDK → **SKIPPED** with a printed
+  reason. Never a false red.
+- C# analysis loads the local .NET SDK Roslyn through `Add-Type`; duplicate-method groups
+  exclude interface implementations, overrides and static scaffolds (false-positive class);
+  similarity is exact-code, not name-only.
+- Hung gate? Inspect `RoslynAsm` assembly loading first (net10 SDK path changes under
+  `C:\Program Files\dotnet\sdk\`) — do not "fix" by skipping.
+
+## 5. Pester 5 rules (harness suite)
+
+- All `Tests/*.Tests.ps1` run in **ONE session** — state leaks between files. Design
+  stateful suites around file-level `BeforeAll`; keep discovery and execution strictly
+  separated.
+- Data-driven tests: `-ForEach $specs`; its names expand via `<_.Field>` over
+  `PSCustomObject`. A bare `<_>` over a hashtable prints empty, and `$()` inside a test
+  name expands at discovery time only — prefer `<_.Field>`.
+- Skip flags must be computed at **script scope** (before any `Describe`) and bound through
+  `-Skip` at discovery.
+- `return ,@($x)` is not empty-safe (becomes a 1-element array). Do
+  `$r = @($x); if ($r.Count -eq 0) { return @() }; return ,$r`.
+- `Write-SubLog` is named-parameter only (`-Label -Value -Color`) — positional binding throws.
+- Enterprise tests pass test data through `BeforeAll`, never recompute inside `It`s.
+
+## 6. Output contract (do not change without updating every consumer)
+
+- `[SELFTEST] parse|config|imports|hygiene|locales|validation|suite: OK` …
+- `[SELFTEST] RESULT: PASS (7 gate(s) passed)` — exit 0.
+- Projects: `Summary: 6/6 passed, 0 failed`, `=== Exit code: 0 ===`,
+  `[GTEST] enterprise hygiene: OK (within measured envelope)`.
+- Sibling-dependent gates print `SKIP: <reason>` when a sibling tool is absent — never fail.
+
+## 7. Git and sync
+
+- gsync stages every change in the tree (per SonVuDev convention); secrets, certificates and
+  oversized files are blocked by `gsync.config.json`. Never bypass those lists to push;
+  if they trip on something legitimate, ask before touching them.
+- Report gate output verbatim; a gate that cannot pass is reported, not hidden.
+- `_Build/AGENTS.md` and `_Sync/AGENTS.md` are the sibling contracts — when a decision here
+  reverses or duplicates one of them, update the sibling file in the same change (or record
+  the decision there).
+- After push: `git log --oneline -3` against the remote.
+
+## 8. Definition of done
+
+- `-SelfTest` prints `PASS` and exits 0 (paste the output).
+- `-Project` for every affected consumer prints `Summary: 6/6 passed` and exit 0 (paste the output).
+- Diff is the smallest one that fixes the problem; comments in English; no new TODO without a
+  tracking reference; commit message explains **why**, not only what.
+- If a consumer verifies through a different code path because of this change, the consumer's
+  workflow file was updated in the same change.
+- Reports may be in Vietnamese; this file, comments and test names are in English.

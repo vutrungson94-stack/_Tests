@@ -1,0 +1,48 @@
+{
+  "description": "Measured hardcode/orphan/duplicate envelope per build stream; generated from live scans. Ratchet: raise floors only as findings shrink.",
+  "generatedAtUtc": "2026-11-15T15:27:07.2514966Z",
+  "streams": {
+    "_Build": {
+      "orphanModules": {
+        "minAdoption": 1.0,
+        "maxOffenders": 0
+      },
+      "duplicateFunctions": {
+        "minAdoption": 0.9965,
+        "maxOffenders": 4
+      },
+      "hardcodedPaths": {
+        "minAdoption": 0.9906,
+        "maxOffenders": 3
+      }
+    },
+    "_Sync": {
+      "orphanModules": {
+        "minAdoption": 1.0,
+        "maxOffenders": 0
+      },
+      "duplicateFunctions": {
+        "minAdoption": 0.996,
+        "maxOffenders": 1
+      },
+      "hardcodedPaths": {
+        "minAdoption": 0.9928,
+        "maxOffenders": 1
+      }
+    },
+    "_Tests": {
+      "orphanModules": {
+        "minAdoption": 1.0,
+        "maxOffenders": 0
+      },
+      "duplicateFunctions": {
+        "minAdoption": 1.0,
+        "maxOffenders": 0
+      },
+      "hardcodedPaths": {
+        "minAdoption": 1.0,
+        "maxOffenders": 0
+      }
+    }
+  }
+}
