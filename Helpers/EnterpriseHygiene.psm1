@@ -85,12 +85,17 @@ function Get-EnterpriseProjectLanguage {
     #>
     param([Parameter(Mandatory)][string]$ProjectRoot)
 
-    if (-not (Test-Path -LiteralPath $ProjectRoot -PathType Container)) { return '' }
-    $hasProject = @(Get-ChildItem -LiteralPath $ProjectRoot -File -ErrorAction SilentlyContinue |
-        Where-Object { $_.Extension -in @('.csproj', '.sln', '.slnx') }).Count -gt 0
+    # Top-level-only detection misses multi-project solutions where the .csproj
+    # lives in sub-folders (BAOS\BCTC, BAOS\CheckExcel, src\TrueCapacityTester).
+    # Scan recursively, excluding build/vendor output; the harness must either
+    # measure or say why it cannot - never silently skip.
+    $excludeRe = '(^|[\\/])(node_modules|\.git|bin|obj|deps|third-party|vendor|packages|dist|publish-output|build-output|\.vs|\.idea|\.vscode|\.gbuildbot|\.gbuildcache|build-reports|build-output)([\\/]|$)'
+    $hasProject = @(Get-ChildItem -LiteralPath $ProjectRoot -Recurse -Depth 5 -File `
+        -Include *.csproj, *.sln, *.slnx -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -notmatch $excludeRe }).Count -gt 0
     if (-not $hasProject) { return '' }
     $hasCs = @(Get-ChildItem -LiteralPath $ProjectRoot -Recurse -File -Filter *.cs -ErrorAction SilentlyContinue |
-        Where-Object { $_.FullName -notmatch '\\(bin|obj|\.git)\\' }).Count -gt 0
+        Where-Object { $_.FullName -notmatch $excludeRe }).Count -gt 0
     if (-not $hasCs) { return '' }
     return 'csharp'
 }
