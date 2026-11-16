@@ -1,35 +1,7 @@
 {
-  "description": "Measured hardcode/orphan/duplicate envelope per build stream; generated from live scans. Ratchet: raise floors only as findings shrink.",
-  "generatedAtUtc": "2026-11-16T07:40:00Z (envelope re-derived: _Sync duplicateFunctions floor 0.996 -> 0.9959 after 4 dead _Sync functions were removed; findings did not grow — see AGENTS.md §9)",
+  "description": "Measured orphan/duplicate/hardcoded-path envelope for THIS repository only; generated from live scans. Ratchet: raise floors only as findings shrink. Sibling tools are consumed as external processes and are never measured or baselined from inside this repository.",
+  "generatedAtUtc": "2026-11-16T15:00:00Z (sibling-stream baselines removed per the independence rule; _Tests envelope re-measured live, all classes at parity)",
   "streams": {
-    "_Build": {
-      "orphanModules": {
-        "minAdoption": 1.0,
-        "maxOffenders": 0
-      },
-      "duplicateFunctions": {
-        "minAdoption": 0.9965,
-        "maxOffenders": 4
-      },
-      "hardcodedPaths": {
-        "minAdoption": 0.9906,
-        "maxOffenders": 3
-      }
-    },
-    "_Sync": {
-      "orphanModules": {
-        "minAdoption": 1.0,
-        "maxOffenders": 0
-      },
-      "duplicateFunctions": {
-        "minAdoption": 0.9959,
-        "maxOffenders": 1
-      },
-      "hardcodedPaths": {
-        "minAdoption": 0.9928,
-        "maxOffenders": 1
-      }
-    },
     "_Tests": {
       "orphanModules": {
         "minAdoption": 1.0,

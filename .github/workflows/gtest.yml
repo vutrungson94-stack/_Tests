@@ -149,9 +149,8 @@ jobs:
       # deprecated and no longer resolvable).
 
       - name: Run the source validation gate
-         # Validates the harness AND the _Build sibling tool. Each root is scanned
-        # separately (OR of exit codes): a correctness failure in any root
-        # fails the gate; convention findings stay advisory.
+         # Validates this repository only. (An earlier comment claimed the
+         # sibling tool was scanned too; the loop never did that.)
         shell: pwsh
         run: |
           Set-Location _Tests

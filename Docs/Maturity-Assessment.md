@@ -20,18 +20,20 @@ anything here. It is NOT CMMI L5 and must never be cited as one.
 | Defect prevention | **L4** | `-SelfTest` 7 gates (parse/config/imports/hygiene/locales/validation/suite), CI `syntax` / `analyzer` / `validation` / `suite` / `sbom` / `gates` jobs |
 | Verification & validation | **L4** | 26 harness Pester tests, flat single session, Pester 5.7.1, CI on ubuntu-24.04; GitHub run green on `main` |
 | Supply chain | **L4** | SBOM policy gate (CycloneDX), `Modules/SupplyChain.psm1` |
-| Hygiene (orphan/duplicate/hardcoded-path) | **L5-local** | `Helpers/EnterpriseHygiene.psm1` + `Tests/ProcessMetrics.Tests.ps1`; measured 100% for the `_Tests` stream; ratchets per stream for siblings |
+| Hygiene (orphan/duplicate/hardcoded-path) | **L5-local** | `Helpers/EnterpriseHygiene.psm1` + `Tests/ProcessMetrics.Tests.ps1` + `Tests/EnterpriseRegression.Tests.ps1`; measured 100% for this repo |
 | i18n | **not applicable by scope** | tiny 7-locale catalog (3 keys, wired, parity); user-prose burden is low by design |
 
 ## What is genuinely strong
 
-1. **The enterprise regression envelope is measured, not promised.**
-   `EnterpriseRegression.Tests.ps1` discovers sibling streams by layout and
-   fails when adoption drops below the committed floor. On 2026-11-16 the
-   `_Sync.duplicateFunctions` floor was found provably above its own measured
-   minimum (0.996 vs 248/249 = 0.995984) after dead functions were removed
-   from the sibling tool; it was corrected to 0.9959 with the reason recorded
-   in `AGENTS.md` §9, never silently to green.
+1. **The hygiene envelope for this repo is measured, not promised.**
+   `EnterpriseRegression.Tests.ps1` fails when adoption drops below the
+   committed floor. On 2026-11-16 the floor for `_Sync.duplicateFunctions`
+   was found provably above its own measured minimum (0.996 vs 248/249 =
+   0.995984) after dead functions were removed from that tool; the
+   correction is recorded in `AGENTS.md` §9, never silently to green.
+   The same pass removed the sibling-stream baselines entirely: this repo
+   must not map another tool's health from inside. It now enforces only
+   its own envelope.
 2. **Gates fail loudly.** `-SelfTest` exit code is the verdict; a red suite
    is red, not "skipped with a reason".
 3. **Supply chain is checked, not trusted.** SBOM + policy gate in CI.

@@ -90,8 +90,11 @@ Ratchet model:
 - Committed baselines live in `Tests/enterprise-baselines/<ProjectFolderName>.json`, keyed
   by the **folder name only** (never a machine path). Per class of finding, the envelope =
   an adoption FLOOR (rounded DOWN) and a ceiling = the current offender count.
-- The tool's own per-stream envelope lives in `Tests/enterprise-baseline.json`
-  (`EnterpriseRegression.Tests.ps1` suite; streams `_Build`, `_Sync`, `_Tests`).
+- The tool's **own** envelope lives in `Tests/enterprise-baseline.json`
+  (`EnterpriseRegression.Tests.ps1` suite). This file measures the harness
+  only — sibling tools are consumed as external processes and never
+  baselined from inside this repository. Sibling baselines that briefly
+  lived here were removed on 2026-11-16 per the independence rule.
 - **Never raise a floor to make a run green.** Raise a floor only when measured findings
   have shrunk — that is the ratchet's direction. Record the measurement in the commit.
 - A missing committed baseline for a declared-C# project is a **FAILURE**: the envelope must
