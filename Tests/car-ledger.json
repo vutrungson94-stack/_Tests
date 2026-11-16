@@ -1,0 +1,5 @@
+{
+  "schema": "gtest.car-ledger.v1",
+  "description": "Closure-effectiveness ledger for corrective-action records. This harness opens a CAR only when a real, committed failure occurs; this file records the subset that was closed WITH EVIDENCE that the fix worked, never the promise that it did. Empty as of 2026-11-16: no committed failure has yet produced a CAR requiring closure evidence, and zero records is a true statement. Required fields per record: id, openedAt, closedAt, status (Resolved|Open), severity (SEV1-SEV4), scope, escaped (bool), rootCause, fixCommit, verifiedRunIds (executions green after the fix), verifiedConsecutiveGreen (int), mttrMinutes (== closedAt - openedAt), summary. A Resolved record closes only when at least 2 consecutive executions of the affected scope stayed green after the fix. This ledger is NOT an escape-rate or availability SLO; no production incident data exists for this repository, and no SLO target is set here.",
+  "records": []
+}

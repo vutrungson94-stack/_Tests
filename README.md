@@ -28,6 +28,5 @@
 dotnet, node, python, go, rust, java-maven, java-gradle, powershell, auto
 
 ## Notes
-- The harness consumes `_Build` and `_Sync` only when they are present.
-- If those tools are absent, sibling-dependent gates are skipped.
+- The harness does not import sibling repositories; no sibling path is referenced in product code. The `locales` gate scans no sibling 7-locale catalogs (this repo intentionally does not carry them) and prints `no sibling catalogs to check`.
 - Honest maturity record: [Docs/Maturity-Assessment.md](Docs/Maturity-Assessment.md) — **not certified**, not a SCAMPI result.

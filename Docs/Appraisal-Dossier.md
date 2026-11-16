@@ -29,7 +29,7 @@ grade them, and no evidence below comes from them.
 | QIA04 — Analyzing process performance | `Docs/Maturity-Assessment.md`, `Docs/Escape-Rate-SLO.md`; `AGENTS.md` §9 records the 2026-11-16 floor correction honestly | done |
 | QIA05 — Establishing process control | `gtest.ps1 -SelfTest` gate suite with exits; `Hygiene: ProcessMetrics: reports no orphan modules, duplicates, or hardcoded paths` | done |
 | QIA06 — Monitoring the process in statistical control | `AGENTS.md` §9 documents the one known regression that was measured and the floor change that followed — evidence of control, not of accidents | partial, honestly bounded |
-| CAR03 — Corrective action reports | `Run-Tests.ps1`-equivalent auto-CAR is NOT implemented in this repo; the sibling `_Sync` does carry a CAR ledger. Here: no later CAR closure gate implemented — gap stated, not hidden | partial |
+| CAR03 — Corrective action reports | Closure-effectiveness gate committed: `Tests/CarEffectiveness.Tests.ps1` validates `Tests/car-ledger.json` (>=2 consecutive verified green executions post-fix + mttrMinutes reconciliation; the 14-day stale-Open rule holds). The ledger is EMPTY — zero records by design; mechanism committed, population not yet measured | done (mechanism), honestly bounded |
 | SPS — Establishing a supply chain baseline | `Modules/SupplyChain.psm1`, `sbom` CI job; `PSScriptAnalyzer (Error-only)` analyzer job | done |
 | IMP — Assessing process improvement | `Docs/Maturity-Assessment.md` + this dossier | done |
 | IMP Level 5 — Cross-project evidence | None. Each project here is self-assessed against itself; `_Tests` cannot claim L5 adoption on sibling projects' behalf without their explicit, recorded acceptance. | **missing — stated honestly** |
@@ -41,5 +41,10 @@ selected, no sponsor has signed off, no on-site interviews have occurred.
 **No person or organization should treat this document as a rating.**
 
 The gap list above (cross-project adoption, MTTR/SLO, production incident
-feed, CAR closure-effectiveness for this repo) is the honest difference
+feed, CAR-population effectiveness for this repo) is the honest difference
 between L4 with L5-local mechanisms and CMMI L5 as an organizational rating.
+Note the limits of the closure mechanism: `Tests/CarEffectiveness.Tests.ps1`
+gates RECORDS when they exist; it does not create population evidence out of
+nowhere — zero records means the effectiveness trend is unmeasured, not good.
+The flake ledger is empty by the same design (`Tests/FlakeLedger.Tests.ps1`
++ `Tests/flake-ledger.json`).

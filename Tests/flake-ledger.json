@@ -1,0 +1,6 @@
+{
+  "description": "Append-only ledger of FLAKES: tests that failed and then passed on an equivalent re-run. This ledger is deliberately empty as of 2026-11-16 - no committed flake record exists for this harness, and zero entries is a true statement, not a missing mechanism. A flake that reaches a green state is recorded like an escape. Enforced by Tests/FlakeLedger.Tests.ps1: no entry may stay open longer than maxOpenDays, and no more than maxNewPerRolling30Days entries may appear in any rolling 30-day window. The committed file must validate clean.",
+  "maxOpenDays": 30,
+  "maxNewPerRolling30Days": 4,
+  "entries": []
+}
