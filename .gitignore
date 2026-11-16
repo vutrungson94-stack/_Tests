@@ -50,3 +50,6 @@ secrets.*
 *.pem
 .gsync.state
 sync-outputs/
+
+# generated report artifacts
+distributed-report/

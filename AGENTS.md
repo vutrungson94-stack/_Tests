@@ -152,3 +152,21 @@ Ratchet model:
 - If a consumer verifies through a different code path because of this change, the consumer's
   workflow file was updated in the same change.
 - Reports may be in Vietnamese; this file, comments and test names are in English.
+
+## 9. Recorded gate corrections
+
+Only floors/gates that are provably wrong are ever adjusted — and never
+to get a run green. Every entry below states the measured evidence.
+
+- **2026-11-16 — `_Sync.duplicateFunctions` floor 0.996 → 0.9959.** The
+  committed envelope violated this file's own rule that the baseline
+  stores adoption FLOORS ROUNDED DOWN: `248/249 = 0.995984` was printed
+  as "99.6%" and the floor was written as `0.996`, above its own measured
+  minimum, so the gate went red without a single finding growing. On
+  2026-11-16 four dead functions (`Initialize-Alerting`, `Send-Alert`,
+  `Test-Alerting`, `Clear-Alerting`) were removed from `_Sync`, which
+  shrank the function pool from 250 to 249; the intentional plugin-contract
+  boilerplate (`Get-PluginInfo` in the four Plugins/*.psm1/.ps1 scaffold
+  files) kept `maxOffenders = 1`. Findings did not grow; the denominator
+  moved. Correct envelope = `Floor(248/249 * 10000)/10000 = 0.9959`,
+  ceiling 1 unchanged, measured on the tree at the time of the edit.

@@ -30,3 +30,4 @@ dotnet, node, python, go, rust, java-maven, java-gradle, powershell, auto
 ## Notes
 - The harness consumes `_Build` and `_Sync` only when they are present.
 - If those tools are absent, sibling-dependent gates are skipped.
+- Honest maturity record: [Docs/Maturity-Assessment.md](Docs/Maturity-Assessment.md) — **not certified**, not a SCAMPI result.

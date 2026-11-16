@@ -1,6 +1,6 @@
 {
   "description": "Tests process baseline",
-  "generatedAtUtc": "2026-10-23T00:00:00+07:00",
+  "generatedAtUtc": "2026-11-16T14:12:00+07:00 (measured on this tree: orphanModules 100%, duplicateFunctions 100%, hardcodedPaths 100% — all 3/3 classes at parity, mean 100%, per gtest.ps1 -SelfTest)",
   "adoptionFloor": {
     "orphanModules": { "minAdoption": 1.0, "metric": "psm1 files not referenced anywhere else" },
     "duplicateFunctions": { "minAdoption": 1.0, "metric": "function names defined in more than one file" },

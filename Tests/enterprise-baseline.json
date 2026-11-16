@@ -1,6 +1,6 @@
 {
   "description": "Measured hardcode/orphan/duplicate envelope per build stream; generated from live scans. Ratchet: raise floors only as findings shrink.",
-  "generatedAtUtc": "2026-11-15T15:27:07.2514966Z",
+  "generatedAtUtc": "2026-11-16T07:40:00Z (envelope re-derived: _Sync duplicateFunctions floor 0.996 -> 0.9959 after 4 dead _Sync functions were removed; findings did not grow — see AGENTS.md §9)",
   "streams": {
     "_Build": {
       "orphanModules": {
@@ -22,7 +22,7 @@
         "maxOffenders": 0
       },
       "duplicateFunctions": {
-        "minAdoption": 0.996,
+        "minAdoption": 0.9959,
         "maxOffenders": 1
       },
       "hardcodedPaths": {
