@@ -51,7 +51,11 @@ anything here. It is NOT CMMI L5 and must never be cited as one.
 
 1. **No independent appraisal.** This verdict was reached by the author.
 2. **No escape-rate / MTTR SLO.** There is no production incident feed;
-   inventing a target would be an aspiration, not an SLO.
+   inventing a target would be an aspiration, not an SLO. The CI-history
+   signal (`Tests/ci-run-history.json`, change-failure rate 61.29% over 90
+   days of `_Tests CI`) is recorded and analysed in
+   `Docs/Escape-Rate-SLO.md`; the practice-by-practice mapping for an
+   SCAMPI appraisal is in `Docs/Appraisal-Dossier.md`. Neither is an SLO.
 3. **No cross-project evidence.** The envelope covers this repo only;
    measuring a different larger project (one of the backup consumers
    such as `PC-Cleanup` or `BAOS` would fit, but none of them has been
