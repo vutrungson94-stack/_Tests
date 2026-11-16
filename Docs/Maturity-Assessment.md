@@ -18,7 +18,7 @@ anything here. It is NOT CMMI L5 and must never be cited as one.
 | Process definition & standards | **L4** | `AGENTS.md` (mandatory loop, gate contract, recorded gate corrections), `gtest.config.json` + schema, flat-runner ADRs inline in `AGENTS.md` |
 | Quantitative management | **L4** | `Tests/process-baseline.json`, `Tests/enterprise-baseline.json` (measured three-stream envelope), raise-only ratchet doctrine |
 | Defect prevention | **L4** | `-SelfTest` 7 gates (parse/config/imports/hygiene/locales/validation/suite), CI `syntax` / `analyzer` / `validation` / `suite` / `sbom` / `gates` jobs |
-| Verification & validation | **L4** | 30 harness Pester tests, flat single session, Pester 5.7.1, CI on ubuntu-24.04; GitHub run green on `main` |
+| Verification & validation | **L4** | 34 harness Pester tests, flat single session, Pester 5.7.1, CI on ubuntu-24.04; GitHub run green on `main` |
 | Supply chain | **L4** | SBOM policy gate (CycloneDX), `Modules/SupplyChain.psm1` |
 | Hygiene (orphan/duplicate/hardcoded-path) | **L5-local** | `Helpers/EnterpriseHygiene.psm1` + `Tests/ProcessMetrics.Tests.ps1` + `Tests/EnterpriseRegression.Tests.ps1`; measured 100% for this repo |
 | i18n | **not applicable by scope** | tiny 7-locale catalog (3 keys, wired, parity); user-prose burden is low by design |
@@ -42,7 +42,7 @@ anything here. It is NOT CMMI L5 and must never be cited as one.
    `Get-ProjectTestType` detects .NET across layouts (top-level, `src/`,
    solution folders), node / python / go / rust / java / powershell / vb6
    / vendor-only sources. Build-output and VCS directories are excluded
-   from the scan. 30 tests pin the detection on the real fixture shape.
+   from the scan. 34 tests pin the detection on the real fixture shape.
 5. **A missing toolchain is a SKIP with a reason, not a red run.**
    `.NET 8.0.425`-pinned projects on a machine with no SDK get a labeled
    SKIP and exit 0, keeping the run honest and auditable.
@@ -88,3 +88,4 @@ anything here. It is NOT CMMI L5 and must never be cited as one.
 This document is not a SCAMPI appraisal, not a certification, and must
 never be cited as either. ADR-0003-style no-self-certification applies
 to this repository too.
+
