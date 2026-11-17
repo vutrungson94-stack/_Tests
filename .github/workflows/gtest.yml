@@ -58,9 +58,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
   suite:
-    name: Harness Pester suite (per-tool isolation)
-    runs-on: ubuntu-24.04
+    name: Harness Pester suite (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     needs: gates
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
     steps:
       - name: Checkout this repository
         uses: actions/checkout@v7
@@ -68,9 +72,15 @@ jobs:
           fetch-depth: 0
           path: _Tests
 
-      # PowerShell 7 (pwsh) ships pre-installed on ubuntu-24.04 runners, so no
-      # separate setup action is required (PowerShell/PowerShell-Action is
-      # deprecated and no longer resolvable).
+      # The suite includes the Node/Python adapter happy/fail fixtures and the
+      # C# Roslyn negative control. Install the SDK so the C# control actually
+      # runs instead of skipping on the runner image default.
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      # PowerShell 7 (pwsh) ships pre-installed on both runners.
 
       - name: Install Pester
         shell: pwsh

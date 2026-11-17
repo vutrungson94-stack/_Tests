@@ -10,6 +10,71 @@ if (Test-Path -LiteralPath $testContextPath) {
     Import-Module $testContextPath -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
 }
 
+$testReportPath = Join-Path $PSScriptRoot 'TestReport.psm1'
+if (Test-Path -LiteralPath $testReportPath) {
+    Import-Module $testReportPath -Force -Global -DisableNameChecking -ErrorAction Stop
+}
+
+$dotnetLocatorPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'Helpers/DotnetLocator.psm1'
+if (Test-Path -LiteralPath $dotnetLocatorPath -PathType Leaf) {
+    Import-Module $dotnetLocatorPath -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
+}
+
+$skipBudgetPath = Join-Path $PSScriptRoot 'SkipBudget.psm1'
+if (Test-Path -LiteralPath $skipBudgetPath -PathType Leaf) {
+    Import-Module $skipBudgetPath -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
+}
+
+$script:LastTestRunResult = $null
+
+function Get-XunitAdapterPath {
+    <#
+    .SYNOPSIS
+        Locate the xUnit VSTest adapter in the NuGet cache.
+    .DESCRIPTION
+        `dotnet test` sometimes copies the adapter to the output directory but
+        fails to load it from there ("Failed to load extensions"), then exits 0
+        with "No test is available". Pointing --test-adapter-path at the
+        package's build/<tfm> directory loads it correctly. Only xUnit projects
+        are touched; other adapters are left to VSTest.
+    #>
+    param([Parameter(Mandatory)][string]$TestProjectPath)
+
+    if (-not (Test-Path -LiteralPath $TestProjectPath -PathType Leaf)) { return '' }
+    $projectText = Get-Content -LiteralPath $TestProjectPath -Raw -ErrorAction SilentlyContinue
+    if (-not $projectText -or $projectText -notmatch 'xunit\.runner\.visualstudio') { return '' }
+
+    $tfmMatch = [regex]::Match($projectText, '<TargetFramework[s]?>\s*([^<;]+)')
+    $tfm = if ($tfmMatch.Success) { $tfmMatch.Groups[1].Value.Trim() } else { '' }
+    $adapterTfm = if ($tfm -match '^net4') { 'net462' } else { 'net6.0' }
+
+    $version = ''
+    $packageBlock = [regex]::Match($projectText, '<PackageReference[^>]*xunit\.runner\.visualstudio[^>]*>')
+    if ($packageBlock.Success) {
+        $versionMatch = [regex]::Match($packageBlock.Value, 'Version="([^"]+)"')
+        if ($versionMatch.Success) { $version = $versionMatch.Groups[1].Value }
+    }
+
+    $homeDir = ''
+    if ($env:USERPROFILE) { $homeDir = $env:USERPROFILE }
+    elseif ($env:HOME) { $homeDir = $env:HOME }
+    $packageBase = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } elseif ($homeDir) { Join-Path $homeDir '.nuget/packages' } else { '' }
+    if (-not $packageBase) { return '' }
+    $packageRoot = Join-Path $packageBase 'xunit.runner.visualstudio'
+    if (-not (Test-Path -LiteralPath $packageRoot -PathType Container)) { return '' }
+
+    $adapterFile = 'xunit.runner.visualstudio.testadapter.dll'
+    if ($version) {
+        $candidate = Join-Path (Join-Path (Join-Path $packageRoot $version) 'build') $adapterTfm
+        if (Test-Path -LiteralPath (Join-Path $candidate $adapterFile) -PathType Leaf) { return $candidate }
+    }
+    foreach ($versionDir in @(Get-ChildItem -LiteralPath $packageRoot -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending)) {
+        $candidate = Join-Path (Join-Path $versionDir.FullName 'build') $adapterTfm
+        if (Test-Path -LiteralPath (Join-Path $candidate $adapterFile) -PathType Leaf) { return $candidate }
+    }
+    return ''
+}
+
 $script:SkipRe = '(^|[\\/])(node_modules|\.git|deps|third-party|vendor|packages|bin|obj|dist|publish-output|build-output|\.vs|\.idea|\.vscode|\.gbuildbot|\.gbuildcache|build-reports)([\\/]|$)'
 
 function Test-HasToolchainMarker {
@@ -80,7 +145,10 @@ function Invoke-ProjectTests {
     param(
         [string]$ProjectDir = '',
         [string]$Type = '',
-        [switch]$NonInteractive
+        [switch]$NonInteractive,
+        [string]$ReportPath = '',
+        [switch]$NoReport,
+        [switch]$Coverage
     )
     if ([string]::IsNullOrWhiteSpace($ProjectDir)) { $ProjectDir = (Get-Location).Path }
     $ProjectDir = [System.IO.Path]::GetFullPath($ProjectDir)
@@ -88,180 +156,536 @@ function Invoke-ProjectTests {
     Write-Host "=== _Tests ==="
     Write-Host "Project: $ProjectDir"
     Write-Host "Type: $Type"
+
+    $startedAt = Get-Date
     $exitCode = 0
-    switch ($Type) {
-        'dotnet' {
-            if (-not (Test-ToolReady -Tool 'dotnet' -SkipReason 'no .NET SDK on this machine; the projects that pin global.json cannot build here' `
-                    -Probe { param($t) $out = & $t --list-sdks 2>&1; $LASTEXITCODE -eq 0 -and @($out -split "`n" | Where-Object { $_ -match '\S' }).Count -gt 0 })) {
-                return 0
+    $commandText = ''
+    $capturedOutput = ''
+    $durationSeconds = 0.0
+    $skipReason = ''
+    $counts = $null
+    $coverageInfo = $null
+
+    try {
+        switch ($Type) {
+            'dotnet' {
+                $dotnetReady = $false
+                $dotnetExe = 'dotnet'
+                if (Get-Command Get-DotnetSdkInstallation -ErrorAction SilentlyContinue) {
+                    $dotnetInstallation = @(Get-DotnetSdkInstallation | Select-Object -First 1)
+                    if ($dotnetInstallation.Count -gt 0) {
+                        $dotnetReady = $true
+                        $dotnetExe = $dotnetInstallation[0].Exe
+                    }
+                } else {
+                    try {
+                        $sdks = & dotnet --list-sdks 2>&1
+                        if ($LASTEXITCODE -eq 0 -and @($sdks -split "`n" | Where-Object { $_ -match '\S' }).Count -gt 0) { $dotnetReady = $true }
+                    } catch { }
+                }
+
+                if (-not $dotnetReady) {
+                    # A C# repository may still ship Pester tests for its CLI
+                    # contract. Before .NET was available here those tests were
+                    # never reached because the branch returned at the SDK probe.
+                    # Running them is honest evidence; skipping both is not.
+                    $fallbackTests = @(Get-ChildItem -Path $ProjectDir -Recurse -Depth 3 -File -Include '*.Tests.ps1', '*.tests.ps1' -ErrorAction SilentlyContinue |
+                        Where-Object { $_.FullName -notmatch $script:SkipRe })
+                    if ($fallbackTests.Count -eq 0 -or -not (Get-Command Invoke-Pester -ErrorAction SilentlyContinue)) {
+                        $reason = if ($fallbackTests.Count -eq 0) {
+                            'no .NET SDK on this machine and no PowerShell tests to fall back to'
+                        } else {
+                            'no .NET SDK on this machine and Pester is not installed'
+                        }
+                        Write-Host "SKIP: dotnet ($reason)"
+                        $skipReason = $reason
+                        $exitCode = 0
+                        break
+                    }
+                    Write-Host ("No .NET SDK; running {0} PowerShell test file(s) as a fallback." -f $fallbackTests.Count)
+                    $pesterStarted = Get-Date
+                    $result = Invoke-Pester -Path $fallbackTests.FullName -Output Minimal -PassThru
+                    $durationSeconds = [math]::Round(((Get-Date) - $pesterStarted).TotalSeconds, 3)
+                    $commandText = 'Invoke-Pester (no .NET SDK fallback)'
+                    $exitCode = 0
+                    if ($result.FailedCount -gt 0) { $exitCode = 1 }
+                    $counts = [PSCustomObject]@{
+                        Parsed  = $true
+                        Passed  = $result.PassedCount
+                        Failed  = $result.FailedCount
+                        Skipped = $result.SkippedCount
+                        Total   = $result.TotalCount
+                    }
+                    break
+                }
+
+                Push-Location $ProjectDir
+                try {
+                    $testProjects = @(Get-ChildItem -Path $ProjectDir -Recurse -Filter '*.csproj' -ErrorAction SilentlyContinue |
+                        Where-Object {
+                            $_.FullName -notmatch $script:SkipRe -and (
+                                $_.Name -match '(?i)(^|[.\-_])Tests?\.csproj$' -or
+                                (Select-String -LiteralPath $_.FullName -Pattern 'Microsoft\.NET\.Test\.Sdk' -Quiet -ErrorAction SilentlyContinue)
+                            )
+                        })
+                    # A project with no test project is not broken; it simply has
+                    # no .NET tests to run. Skipping is honest.
+                    if (-not $testProjects) {
+                        $harnessTests = Get-ChildItem -Path $ProjectDir -Recurse -Depth 3 -File -Include '*.Tests.ps1', '*.tests.ps1' -ErrorAction SilentlyContinue |
+                            Where-Object { $_.FullName -notmatch $script:SkipRe }
+                        if (-not $harnessTests) {
+                            Write-Host "SKIP: no .NET test project (*Tests.csproj) or PowerShell tests found in $ProjectDir"
+                            $skipReason = 'no .NET test project (*Tests.csproj) or PowerShell tests found'
+                            $exitCode = 0
+                        } else {
+                            Write-Host ("No .NET test project, but {0} PowerShell test file(s) found - running them instead." -f $harnessTests.Count)
+                            $pesterStarted = Get-Date
+                            $result = Invoke-Pester -Path $harnessTests.FullName -Output Minimal -PassThru
+                            $durationSeconds = [math]::Round(((Get-Date) - $pesterStarted).TotalSeconds, 3)
+                            $commandText = 'Invoke-Pester (no .NET test project)'
+                            $exitCode = 0
+                            if ($result.FailedCount -gt 0) { $exitCode = 1 }
+                            $counts = [PSCustomObject]@{
+                                Parsed  = $true
+                                Passed  = $result.PassedCount
+                                Failed  = $result.FailedCount
+                                Skipped = $result.SkippedCount
+                                Total   = $result.TotalCount
+                            }
+                        }
+                    } else {
+                        $dotnetArgs = @('test')
+                        $solutions = @(Get-ChildItem -LiteralPath $ProjectDir -File -ErrorAction SilentlyContinue |
+                            Where-Object { $_.Extension -in @('.sln', '.slnx') })
+                        if ($solutions.Count -gt 0) {
+                            $dotnetArgs += $solutions[0].FullName
+                        } elseif (@($testProjects).Count -gt 0) {
+                            # No solution at the root: run the test project itself.
+                            $dotnetArgs += @($testProjects)[0].FullName
+                        }
+                        $dotnetArgs += '--nologo'
+                        $adapterPath = Get-XunitAdapterPath -TestProjectPath @($testProjects)[0].FullName
+                        if ($adapterPath) { $dotnetArgs += "--test-adapter-path:$adapterPath" }
+
+                        $hasCoverlet = $false
+                        foreach ($testProject in @($testProjects)) {
+                            $projectText = Get-Content -LiteralPath $testProject.FullName -Raw -ErrorAction SilentlyContinue
+                            if ($projectText -match 'coverlet\.(collector|msbuild)') { $hasCoverlet = $true; break }
+                        }
+                        $coverageRoot = if ($ReportPath) { Join-Path $ReportPath 'coverage' } else { Join-Path $ProjectDir 'TestResults/coverage' }
+                        if ($Coverage -and $hasCoverlet) {
+                            $dotnetArgs += '--collect:XPlat Code Coverage'
+                            $dotnetArgs += '--results-directory'
+                            $dotnetArgs += $coverageRoot
+                        }
+
+                        $capture = Invoke-CapturedCommand -FilePath $dotnetExe -Arguments $dotnetArgs
+                        $exitCode = $capture.ExitCode
+                        $capturedOutput = $capture.Output
+                        $durationSeconds = $capture.DurationSeconds
+                        $commandText = if ($adapterPath) { 'dotnet test --nologo (xunit adapter)' } else { 'dotnet test --nologo' }
+                        if ($Coverage -and $hasCoverlet) { $commandText += ' --collect:XPlat Code Coverage' }
+                        $counts = Get-TestCountsFromOutput -Type 'dotnet' -Output $capturedOutput
+
+                        if ($Coverage) {
+                            if (-not $hasCoverlet) {
+                                $coverageInfo = [PSCustomObject]@{
+                                    Command = ''; ExitCode = $null; Enforced = $false
+                                    Reason = 'coverlet.collector/msbuild is not referenced by the test project'
+                                }
+                            } else {
+                                $coverageFile = Get-ChildItem -LiteralPath $coverageRoot -Recurse -Filter 'coverage.cobertura.xml' -File -ErrorAction SilentlyContinue |
+                                    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+                                if ($coverageFile) {
+                                    $coverageData = Get-CoverageFromArtifact -Path $coverageFile.FullName
+                                    $coverageInfo = [PSCustomObject]@{
+                                        Command = $commandText; ExitCode = $exitCode; Enforced = $false
+                                        LineRate = $coverageData.LineRate; BranchRate = $coverageData.BranchRate
+                                        Artifact = $coverageFile.FullName; Reason = ''
+                                    }
+                                } else {
+                                    $coverageInfo = [PSCustomObject]@{
+                                        Command = $commandText; ExitCode = $exitCode; Enforced = $false
+                                        Reason = 'coverage collection produced no coverage.cobertura.xml'
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } finally { Pop-Location }
             }
-            Push-Location $ProjectDir
-            try {
-                $testProjects = Get-ChildItem -Path $ProjectDir -Recurse -Filter '*.csproj' -ErrorAction SilentlyContinue |
-                    Where-Object { $_.Name -match 'Test|Spec' -and $_.FullName -notmatch $script:SkipRe }
-                # A project with no test project is not broken; it simply has
-                # no .NET tests to run. Skipping is honest.
-                if (-not $testProjects) {
-                    $harnessTests = Get-ChildItem -Path $ProjectDir -Recurse -Depth 3 -File -Include '*.Tests.ps1', '*.tests.ps1' -ErrorAction SilentlyContinue |
-                        Where-Object { $_.FullName -notmatch $script:SkipRe }
-                    if (-not $harnessTests) {
-                        Write-Host "SKIP: no .NET test project (*Tests.csproj) or PowerShell tests found in $ProjectDir"
+            'node' {
+                if (-not (Test-ToolReady -Tool 'node' -SkipReason 'node is not installed' -Probe { param($t) & $t --version | Out-Null; $LASTEXITCODE -eq 0 })) {
+                    $skipReason = 'node is not installed'
+                    $exitCode = 0
+                    break
+                }
+                Push-Location $ProjectDir
+                try {
+                    $pkgPath = Join-Path $ProjectDir 'package.json'
+                    if (-not (Test-Path -LiteralPath $pkgPath -PathType Leaf)) {
+                        Write-Host "SKIP: no package.json at $ProjectDir"
+                        $skipReason = 'no package.json'
                         $exitCode = 0
                     } else {
-                        Write-Host ("No .NET test project, but {0} PowerShell test file(s) found - running them instead." -f $harnessTests.Count)
-                        $result = Invoke-Pester -Path $harnessTests.FullName -Output Minimal -PassThru
+                        $pkg = Get-Content $pkgPath -Raw | ConvertFrom-Json
+                        $testScript = $null
+                        if ($pkg.scripts -and $pkg.scripts.PSObject.Properties['test']) { $testScript = $pkg.scripts.test }
+                        $coverageScript = $null
+                        if ($pkg.scripts -and $pkg.scripts.PSObject.Properties['coverage']) { $coverageScript = $pkg.scripts.coverage }
+                        $npmAvailable = [bool](Get-Command npm -ErrorAction SilentlyContinue)
+
+                        if ($Coverage -and $coverageScript) {
+                            if (-not $npmAvailable) {
+                                Write-Host "SKIP: npm is not installed"
+                                $skipReason = 'npm is not installed'
+                                $exitCode = 0
+                            } else {
+                                $capture = Invoke-CapturedCommand -FilePath 'npm' -Arguments @('run', 'coverage')
+                                $exitCode = $capture.ExitCode
+                                $capturedOutput = $capture.Output
+                                $durationSeconds = $capture.DurationSeconds
+                                $commandText = 'npm run coverage'
+                                $counts = Get-TestCountsFromOutput -Type 'node' -Output $capturedOutput
+                                $coverageInfo = [PSCustomObject]@{
+                                    Command = 'npm run coverage'; ExitCode = $capture.ExitCode
+                                    Enforced = $true; Reason = ''
+                                }
+                            }
+                        } elseif ($testScript) {
+                            if (-not $npmAvailable) {
+                                Write-Host "SKIP: npm is not installed"
+                                $skipReason = 'npm is not installed'
+                                $exitCode = 0
+                            } else {
+                                $capture = Invoke-CapturedCommand -FilePath 'npm' -Arguments @('test')
+                                $exitCode = $capture.ExitCode
+                                $capturedOutput = $capture.Output
+                                $durationSeconds = $capture.DurationSeconds
+                                $commandText = 'npm test'
+                                $counts = Get-TestCountsFromOutput -Type 'node' -Output $capturedOutput
+                                if ($Coverage) {
+                                    $coverageInfo = [PSCustomObject]@{
+                                        Command = ''; ExitCode = $null; Enforced = $false
+                                        Reason = 'package.json has no coverage script'
+                                    }
+                                }
+                            }
+                        } elseif (Test-Path -LiteralPath (Join-Path $ProjectDir 'scripts/run-tests.mjs')) {
+                            $capture = Invoke-CapturedCommand -FilePath 'node' -Arguments @('scripts/run-tests.mjs')
+                            $exitCode = $capture.ExitCode
+                            $capturedOutput = $capture.Output
+                            $durationSeconds = $capture.DurationSeconds
+                            $commandText = 'node scripts/run-tests.mjs'
+                            $counts = Get-TestCountsFromOutput -Type 'node' -Output $capturedOutput
+                            if ($Coverage) {
+                                $coverageInfo = [PSCustomObject]@{
+                                    Command = ''; ExitCode = $null; Enforced = $false
+                                    Reason = 'scripts/run-tests.mjs is used directly; no coverage script in package.json'
+                                }
+                            }
+                        } else {
+                            Write-Host "SKIP: no test script in package.json and no scripts/run-tests.mjs"
+                            $skipReason = 'no test script in package.json and no scripts/run-tests.mjs'
+                            $exitCode = 0
+                        }
+                    }
+                } finally { Pop-Location }
+            }
+            'python' {
+                if (-not (Test-ToolReady -Tool 'python' -SkipReason 'python is not installed' -Probe { param($t) & $t --version | Out-Null; $LASTEXITCODE -eq 0 })) {
+                    $skipReason = 'python is not installed'
+                    $exitCode = 0
+                    break
+                }
+                Push-Location $ProjectDir
+                try {
+                    $pytestReady = $false
+                    try {
+                        $null = & python -m pytest --version 2>&1
+                        if ($LASTEXITCODE -eq 0) { $pytestReady = $true }
+                    } catch { }
+                    $pytestCovReady = $false
+                    if ($Coverage -and $pytestReady) {
+                        try {
+                            $null = & python -c "import pytest_cov" 2>&1
+                            if ($LASTEXITCODE -eq 0) { $pytestCovReady = $true }
+                        } catch { }
+                    }
+                    $coverageRoot = if ($ReportPath) { Join-Path $ReportPath 'coverage' } else { Join-Path $ProjectDir 'TestResults/coverage' }
+                    $coverageXml = Join-Path $coverageRoot 'python-coverage.xml'
+                    $capture = $null
+                    if ($pytestReady) {
+                        $pytestArgs = @('-m', 'pytest')
+                        if ($pytestCovReady) {
+                            $pytestArgs += '--cov'
+                            $pytestArgs += "--cov-report=xml:$coverageXml"
+                        }
+                        $capture = Invoke-CapturedCommand -FilePath 'python' -Arguments $pytestArgs
+                        $commandText = if ($pytestCovReady) { 'python -m pytest --cov' } else { 'python -m pytest' }
+                    } else {
+                        $testFiles = @(Get-ChildItem -Path $ProjectDir -Recurse -File -Include 'test_*.py', '*_test.py' -ErrorAction SilentlyContinue |
+                            Where-Object { $_.FullName -notmatch $script:SkipRe })
+                        if ($testFiles.Count -eq 0) {
+                            Write-Host "SKIP: pytest is not installed and no unittest-compatible test_*.py files were found"
+                            $skipReason = 'pytest is not installed and no unittest-compatible test_*.py files were found'
+                            $exitCode = 0
+                        } else {
+                            $capture = Invoke-CapturedCommand -FilePath 'python' -Arguments @('-m', 'unittest', 'discover', '-s', '.', '-p', 'test_*.py')
+                            $commandText = 'python -m unittest discover -s . -p test_*.py'
+                        }
+                    }
+                    if ($null -ne $capture) {
+                        $exitCode = $capture.ExitCode
+                        $capturedOutput = $capture.Output
+                        $durationSeconds = $capture.DurationSeconds
+                        $counts = Get-TestCountsFromOutput -Type 'python' -Output $capturedOutput
+                        if ($pytestReady -and $exitCode -eq 5 -and $counts.Parsed -and [int]$counts.Total -eq 0) {
+                            $exitCode = 0
+                            $skipReason = 'pytest collected no tests'
+                        }
+                        if ($Coverage) {
+                            if ($pytestCovReady -and (Test-Path -LiteralPath $coverageXml -PathType Leaf)) {
+                                $coverageData = Get-CoverageFromArtifact -Path $coverageXml
+                                $coverageInfo = [PSCustomObject]@{
+                                    Command = $commandText; ExitCode = $exitCode; Enforced = $false
+                                    LineRate = $coverageData.LineRate; BranchRate = $coverageData.BranchRate
+                                    Artifact = $coverageXml; Reason = ''
+                                }
+                            } elseif ($pytestCovReady) {
+                                $coverageInfo = [PSCustomObject]@{
+                                    Command = $commandText; ExitCode = $exitCode; Enforced = $false
+                                    Reason = 'coverage collection produced no XML report'
+                                }
+                            } else {
+                                $coverageInfo = [PSCustomObject]@{
+                                    Command = ''; ExitCode = $null; Enforced = $false
+                                    Reason = 'pytest-cov is not installed; unittest fallback has no coverage'
+                                }
+                            }
+                        }
+                    }
+                } finally { Pop-Location }
+            }
+            'go' {
+                if (-not (Test-ToolReady -Tool 'go' -SkipReason 'go toolchain is not installed' -Probe { param($t) & $t version | Out-Null; $LASTEXITCODE -eq 0 })) {
+                    $skipReason = 'go toolchain is not installed'
+                    $exitCode = 0
+                    break
+                }
+                Push-Location $ProjectDir
+                try {
+                    $capture = Invoke-CapturedCommand -FilePath 'go' -Arguments @('test', '-v', './...')
+                    $exitCode = $capture.ExitCode
+                    $capturedOutput = $capture.Output
+                    $durationSeconds = $capture.DurationSeconds
+                    $commandText = 'go test -v ./...'
+                    $counts = Get-TestCountsFromOutput -Type 'go' -Output $capturedOutput
+                } finally { Pop-Location }
+            }
+            'rust' {
+                if (-not (Test-ToolReady -Tool 'cargo' -SkipReason 'rust toolchain is not installed' -Probe { param($t) & $t --version | Out-Null; $LASTEXITCODE -eq 0 })) {
+                    $skipReason = 'rust toolchain is not installed'
+                    $exitCode = 0
+                    break
+                }
+                Push-Location $ProjectDir
+                try {
+                    $capture = Invoke-CapturedCommand -FilePath 'cargo' -Arguments @('test')
+                    $exitCode = $capture.ExitCode
+                    $capturedOutput = $capture.Output
+                    $durationSeconds = $capture.DurationSeconds
+                    $commandText = 'cargo test'
+                    $counts = Get-TestCountsFromOutput -Type 'rust' -Output $capturedOutput
+                } finally { Pop-Location }
+            }
+            'java-maven' {
+                if (-not (Test-ToolReady -Tool 'mvn' -SkipReason 'maven is not installed' -Probe { param($t) & $t --version | Out-Null; $LASTEXITCODE -eq 0 })) {
+                    $skipReason = 'maven is not installed'
+                    $exitCode = 0
+                    break
+                }
+                Push-Location $ProjectDir
+                try {
+                    $capture = Invoke-CapturedCommand -FilePath 'mvn' -Arguments @('test')
+                    $exitCode = $capture.ExitCode
+                    $capturedOutput = $capture.Output
+                    $durationSeconds = $capture.DurationSeconds
+                    $commandText = 'mvn test'
+                    $counts = Get-TestCountsFromOutput -Type 'java-maven' -Output $capturedOutput
+                } finally { Pop-Location }
+            }
+            'java-gradle' {
+                if (-not (Test-ToolReady -Tool 'gradle' -SkipReason 'gradle is not installed' -Probe { param($t) & $t --version | Out-Null; $LASTEXITCODE -eq 0 })) {
+                    $skipReason = 'gradle is not installed'
+                    $exitCode = 0
+                    break
+                }
+                Push-Location $ProjectDir
+                try {
+                    $capture = Invoke-CapturedCommand -FilePath 'gradle' -Arguments @('test')
+                    $exitCode = $capture.ExitCode
+                    $capturedOutput = $capture.Output
+                    $durationSeconds = $capture.DurationSeconds
+                    $commandText = 'gradle test'
+                } finally { Pop-Location }
+            }
+            'vb6' {
+                Write-Host "SKIP: VB6/VBA sources need a Windows VBA host to load; no VBA/VB6 runner exists on this machine, and shipping one that pretends to verify them is not an improvement."
+                $skipReason = 'VB6/VBA sources need a Windows VBA host to load'
+                $exitCode = 0
+            }
+            'powershell' {
+                # A PROJECT THAT SHIPS ITS OWN RUNNER owns its test execution: it
+                # knows how its scopes are isolated and which gates it enforces
+                # (skip budget, coverage floor, ...). Running every *.Tests.ps1 in
+                # ONE Pester session is only correct for a FLAT project. For a
+                # scope-isolated project it produced false failures - module-global
+                # state leaking from one file into the next - and the harness had no
+                # way to know that, because it never asked the project.
+                #
+                # The project runner is therefore detected and DELEGATED to, and its
+                # exit code is the verdict. The harness adds no arguments: the
+                # project owns its own gates.
+                $projectRunner = $null
+                foreach ($candidate in @('Tests/Run-CoreTests.ps1', 'Tests/Run-Tests.ps1', 'run-tests.ps1', 'Tests/Run-Tests.psm1')) {
+                    $probe = Join-Path $ProjectDir $candidate
+                    if (Test-Path -LiteralPath $probe -PathType Leaf) { $projectRunner = $probe; break }
+                }
+                if ($projectRunner) {
+                    Write-Host ("Project runner detected: {0}" -f $projectRunner)
+                    Write-Host 'Delegating the run to it - the project owns its scopes and its gates.'
+                    $psExe = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh' } else { 'powershell' }
+                    $capture = Invoke-CapturedCommand -FilePath $psExe -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $projectRunner)
+                    $exitCode = $capture.ExitCode
+                    $capturedOutput = $capture.Output
+                    $durationSeconds = $capture.DurationSeconds
+                    $commandText = "$psExe -File $projectRunner"
+                    $counts = Get-TestCountsFromOutput -Type 'powershell' -Output $capturedOutput
+                } elseif (Get-Command Invoke-Pester -ErrorAction SilentlyContinue) {
+                    $tests = Get-ChildItem -Path $ProjectDir -Recurse -Filter '*.Tests.ps1' -ErrorAction SilentlyContinue |
+                        Where-Object { $_.FullName -notmatch $script:SkipRe }
+                    if ($tests) {
+                        # The exit code used to be forced to 0, so a Pester run
+                        # with failing tests still reported success and every
+                        # CI job that called this runner passed unconditionally.
+                        # The real verdict now comes from Pester itself.
+                        $pesterStarted = Get-Date
+                        $result = Invoke-Pester -Path $tests.FullName -Output Minimal -PassThru
+                        $durationSeconds = [math]::Round(((Get-Date) - $pesterStarted).TotalSeconds, 3)
+                        $commandText = 'Invoke-Pester'
                         $exitCode = 0
                         if ($result.FailedCount -gt 0) { $exitCode = 1 }
-                    }
-                } else {
-                    & dotnet test --nologo -v q 2>&1
-                    $exitCode = $LASTEXITCODE
-                }
-            } finally { Pop-Location }
-        }
-        'node' {
-            if (-not (Test-ToolReady -Tool 'node' -SkipReason 'node is not installed' -Probe { param($t) & $t --version | Out-Null; $LASTEXITCODE -eq 0 })) {
-                return 0
-            }
-            Push-Location $ProjectDir
-            try {
-                $pkgPath = Join-Path $ProjectDir 'package.json'
-                if (Test-Path -LiteralPath $pkgPath -PathType Leaf) {
-                    $pkg = Get-Content $pkgPath -Raw | ConvertFrom-Json
-                    $script = $null
-                    if ($pkg.scripts -and $pkg.scripts.PSObject.Properties['test']) { $script = $pkg.scripts.test }
-                    if ($script) {
-                        & npm test 2>&1
-                        $exitCode = $LASTEXITCODE
-                    } elseif (Test-Path -LiteralPath (Join-Path $ProjectDir 'scripts/run-tests.mjs')) {
-                        & node scripts/run-tests.mjs 2>&1
-                        $exitCode = $LASTEXITCODE
+                        $counts = [PSCustomObject]@{
+                            Parsed  = $true
+                            Passed  = $result.PassedCount
+                            Failed  = $result.FailedCount
+                            Skipped = $result.SkippedCount
+                            Total   = $result.TotalCount
+                        }
+                        if (Get-Command New-TestContext -ErrorAction SilentlyContinue) {
+                            $ctx = New-TestContext -ScriptRoot $ProjectDir
+                            foreach ($t in @($result.Tests)) { $ctx.RecordResult($t.Result -eq 'Passed', $t.Name) }
+                            $ctx.SkippedCount = $result.SkippedCount
+                        }
+                        if ($result.FailedCount -gt 0) {
+                            Write-Host ("FAILED: " + $result.FailedCount + " of " + $result.TotalCount + " test(s) failed") -ForegroundColor Red
+                            foreach ($f in @($result.Failed)) { Write-Host ("  - " + $f.ExpandedPath) -ForegroundColor Red }
+                        }
                     } else {
-                        Write-Host "SKIP: no test script in package.json and no scripts/run-tests.mjs"
-                        $exitCode = 0
+                        # No tests is not a red run; the project chips the parse
+                        # check below instead, so a syntax-broken script is
+                        # still caught if there is literally nothing to run.
+                        $commandText = 'parse check'
+                        $parseCheck = 0
+                        $filesToParse = Get-ChildItem -LiteralPath $ProjectDir -Recurse -File -Include '*.ps1', '*.psm1', '*.psd1' -ErrorAction SilentlyContinue |
+                            Where-Object { $_.FullName -notmatch $script:SkipRe }
+                        foreach ($f in $filesToParse) {
+                            $tk = $null; $er = $null
+                            try { [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tk, [ref]$er) | Out-Null }
+                            catch { $er = @($_.Exception) }
+                            if ($er -and $er.Count -gt 0) {
+                                Write-Host ("PARSE ERROR: " + $f.FullName)
+                                foreach ($e in $er) { Write-Host ("    " + $e.Message) }
+                                $parseCheck++
+                            }
+                        }
+                        if ($parseCheck -gt 0) {
+                            Write-Host ("FAILED: {0} file(s) with parse errors" -f $parseCheck) -ForegroundColor Red
+                            $capturedOutput = "$parseCheck file(s) with parse errors"
+                            $exitCode = 1
+                        } else {
+                            Write-Host ("SKIP: no *.Tests.ps1 found; {0} script(s) parsed clean." -f @($filesToParse).Count)
+                            $skipReason = "no *.Tests.ps1 found; $(@($filesToParse).Count) script(s) parsed clean"
+                            $exitCode = 0
+                        }
                     }
                 } else {
-                    Write-Host "SKIP: no package.json at $ProjectDir"
-                    $exitCode = 0
+                    Write-Host "Pester not available"
+                    $capturedOutput = 'Pester not available'
+                    $exitCode = 1
                 }
-            } finally { Pop-Location }
-        }
-        'python' {
-            if (-not (Test-ToolReady -Tool 'python' -SkipReason 'python is not installed' -Probe { param($t) & $t --version | Out-Null; $LASTEXITCODE -eq 0 })) {
-                return 0
             }
-            Push-Location $ProjectDir
-            try { & python -m pytest 2>&1; $exitCode = $LASTEXITCODE } finally { Pop-Location }
-        }
-        'go' {
-            if (-not (Test-ToolReady -Tool 'go' -SkipReason 'go toolchain is not installed' -Probe { param($t) & $t version | Out-Null; $LASTEXITCODE -eq 0 })) {
-                return 0
+            default {
+                Write-Host "SKIP: unrecognized or source-less project at $ProjectDir (no buildable sources; a vendor application, compiled artifact-only folder, or not a project)."
+                $skipReason = 'unrecognized or source-less project'
+                $exitCode = 0
             }
-            Push-Location $ProjectDir
-            try { & go test ./... 2>&1; $exitCode = $LASTEXITCODE } finally { Pop-Location }
         }
-        'rust' {
-            if (-not (Test-ToolReady -Tool 'cargo' -SkipReason 'rust toolchain is not installed' -Probe { param($t) & $t --version | Out-Null; $LASTEXITCODE -eq 0 })) {
-                return 0
+    } catch {
+        Write-Host ("ERROR: " + $_.Exception.Message) -ForegroundColor Red
+        $capturedOutput = $_.Exception.Message
+        $exitCode = 1
+    } finally {
+        # A zero exit code is not proof that tests ran. VSTest prints
+        # "No test is available" for a project whose adapter failed to load
+        # and still exits 0; recording that as a pass is the exact fake green
+        # the report exists to prevent.
+        if ($exitCode -eq 0 -and (Test-NoTestsRanOutput -Output $capturedOutput)) {
+            Write-Host "FAILED: the test command exited 0 but reported that no tests ran." -ForegroundColor Red
+            $exitCode = 1
+        }
+        if ($Coverage -and $null -eq $coverageInfo) {
+            $coverageInfo = [PSCustomObject]@{
+                Command = ''; ExitCode = $null; Enforced = $false
+                Reason = "coverage adapter not implemented for type '$Type'"
             }
-            Push-Location $ProjectDir
-            try { & cargo test 2>&1; $exitCode = $LASTEXITCODE } finally { Pop-Location }
         }
-        'java-maven' {
-            if (-not (Test-ToolReady -Tool 'mvn' -SkipReason 'maven is not installed' -Probe { param($t) & $t --version | Out-Null; $LASTEXITCODE -eq 0 })) {
-                return 0
+        $runResult = New-TestRunResult -Project $ProjectDir -Type $Type -Command $commandText `
+            -ExitCode $exitCode -Output $capturedOutput -DurationSeconds $durationSeconds `
+            -SkipReason $skipReason -Counts $counts -Coverage $coverageInfo -StartedAt $startedAt
+
+        if (Get-Command Get-SkipBudget -ErrorAction SilentlyContinue) {
+            $skipBudget = Get-SkipBudget -ProjectRoot $ProjectDir
+            if ($null -ne $skipBudget) {
+                $skipBudgetResult = Test-SkipBudget -RunResult $runResult -Budget $skipBudget
+                if (-not $skipBudgetResult.Passed) {
+                    Write-Host "FAILED: skip budget: $($skipBudgetResult.Reason)" -ForegroundColor Red
+                    $exitCode = 1
+                    $runResult.ExitCode = 1
+                }
             }
-            Push-Location $ProjectDir
-            try { & mvn test 2>&1; $exitCode = $LASTEXITCODE } finally { Pop-Location }
         }
-        'java-gradle' {
-            if (-not (Test-ToolReady -Tool 'gradle' -SkipReason 'gradle is not installed' -Probe { param($t) & $t --version | Out-Null; $LASTEXITCODE -eq 0 })) {
-                return 0
+
+        $script:LastTestRunResult = $runResult
+        if ($ReportPath -and -not $NoReport) {
+            try {
+                $reportPaths = Write-TestRunReport -Result $runResult -Directory $ReportPath
+                Write-Host ("[GTEST] report: {0}" -f $reportPaths.JsonPath)
+            } catch {
+                Write-Host ("[GTEST] report: FAILED - {0}" -f $_.Exception.Message) -ForegroundColor Yellow
             }
-            Push-Location $ProjectDir
-            try { & gradle test 2>&1; $exitCode = $LASTEXITCODE } finally { Pop-Location }
         }
-        'vb6' {
-            Write-Host "SKIP: VB6/VBA sources need a Windows VBA host to load; no VBA/VB6 runner exists on this machine, and shipping one that pretends to verify them is not an improvement."
-            $exitCode = 0
-        }
-        'powershell' {
-            # A PROJECT THAT SHIPS ITS OWN RUNNER owns its test execution: it
-            # knows how its scopes are isolated and which gates it enforces
-            # (skip budget, coverage floor, ...). Running every *.Tests.ps1 in
-            # ONE Pester session is only correct for a FLAT project. For a
-            # scope-isolated project it produced false failures - module-global
-            # state leaking from one file into the next - and the harness had no
-            # way to know that, because it never asked the project.
-            #
-            # The project runner is therefore detected and DELEGATED to, and its
-            # exit code is the verdict. The harness adds no arguments: the
-            # project owns its own gates.
-            $projectRunner = $null
-            foreach ($candidate in @('Tests/Run-CoreTests.ps1', 'Tests/Run-Tests.ps1', 'run-tests.ps1', 'Tests/Run-Tests.psm1')) {
-                $probe = Join-Path $ProjectDir $candidate
-                if (Test-Path -LiteralPath $probe -PathType Leaf) { $projectRunner = $probe; break }
-            }
-            if ($projectRunner) {
-                Write-Host ("Project runner detected: {0}" -f $projectRunner)
-                Write-Host 'Delegating the run to it - the project owns its scopes and its gates.'
-                $psExe = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh' } else { 'powershell' }
-                & $psExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $projectRunner 2>&1 | Out-Host
-                $exitCode = [int]$LASTEXITCODE
-            } elseif (Get-Command Invoke-Pester -ErrorAction SilentlyContinue) {
-                  $tests = Get-ChildItem -Path $ProjectDir -Recurse -Filter '*.Tests.ps1' -ErrorAction SilentlyContinue |
-                      Where-Object { $_.FullName -notmatch $script:SkipRe }
-                  if ($tests) {
-                      # The exit code used to be forced to 0, so a Pester run
-                      # with failing tests still reported success and every
-                      # CI job that called this runner passed unconditionally.
-                      # The real verdict now comes from Pester itself.
-                      $result = Invoke-Pester -Path $tests.FullName -Output Minimal -PassThru
-                      $exitCode = 0
-                      if ($result.FailedCount -gt 0) { $exitCode = 1 }
-                      if (Get-Command New-TestContext -ErrorAction SilentlyContinue) {
-                          $ctx = New-TestContext -ScriptRoot $ProjectDir
-                          foreach ($t in @($result.Tests)) { $ctx.RecordResult($t.Result -eq 'Passed', $t.Name) }
-                          $ctx.SkippedCount = $result.SkippedCount
-                      }
-                      if ($result.FailedCount -gt 0) {
-                          Write-Host ("FAILED: " + $result.FailedCount + " of " + $result.TotalCount + " test(s) failed") -ForegroundColor Red
-                          foreach ($f in @($result.Failed)) { Write-Host ("  - " + $f.ExpandedPath) -ForegroundColor Red }
-                      }
-                  } else {
-                      # No tests is not a red run; the project chips the parse
-                      # check below instead, so a syntax-broken script is
-                      # still caught if there is literally nothing to run.
-                      $parseCheck = 0
-                      $filesToParse = Get-ChildItem -LiteralPath $ProjectDir -Recurse -File -Include '*.ps1', '*.psm1', '*.psd1' -ErrorAction SilentlyContinue |
-                          Where-Object { $_.FullName -notmatch $script:SkipRe }
-                      foreach ($f in $filesToParse) {
-                          $tk = $null; $er = $null
-                          try { [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tk, [ref]$er) | Out-Null }
-                          catch { $er = @($_.Exception) }
-                          if ($er -and $er.Count -gt 0) {
-                              Write-Host ("PARSE ERROR: " + $f.FullName)
-                              foreach ($e in $er) { Write-Host ("    " + $e.Message) }
-                              $parseCheck++
-                          }
-                      }
-                      if ($parseCheck -gt 0) {
-                          Write-Host ("FAILED: {0} file(s) with parse errors" -f $parseCheck) -ForegroundColor Red
-                          $exitCode = 1
-                      } else {
-                          Write-Host ("SKIP: no *.Tests.ps1 found; {0} script(s) parsed clean." -f @($filesToParse).Count)
-                          $exitCode = 0
-                      }
-                  }
-              } else { Write-Host "Pester not available"; $exitCode = 1 }
-          }
-        default {
-            Write-Host "SKIP: unrecognized or source-less project at $ProjectDir (no buildable sources; a vendor application, compiled artifact-only folder, or not a project)."
-            $exitCode = 0
-        }
+        Write-Host "=== Exit code: $exitCode ==="
     }
-    Write-Host "=== Exit code: $exitCode ==="
     return $exitCode
+}
+
+function Get-LastTestRunResult {
+    [CmdletBinding()]
+    param()
+    if ($null -eq $script:LastTestRunResult) { return $null }
+    return $script:LastTestRunResult
 }
 
 function Start-GTest {
@@ -269,13 +693,16 @@ function Start-GTest {
     param(
         [string]$Project = '',
         [string]$Type = '',
-        [switch]$NonInteractive
+        [switch]$NonInteractive,
+        [string]$ReportPath = '',
+        [switch]$NoReport,
+        [switch]$Coverage
     )
     $exitCode = 0
     try {
         $proj = $Project
         if ([string]::IsNullOrWhiteSpace($proj)) { $proj = (Get-Location).Path }
-        $exitCode = Invoke-ProjectTests -ProjectDir $proj -Type $Type -NonInteractive:$NonInteractive
+        $exitCode = Invoke-ProjectTests -ProjectDir $proj -Type $Type -NonInteractive:$NonInteractive -ReportPath $ReportPath -NoReport:$NoReport -Coverage:$Coverage
     } catch {
         Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red
         $exitCode = 1
@@ -283,4 +710,4 @@ function Start-GTest {
     return $exitCode
 }
 
-Export-ModuleMember -Function @('Get-ProjectTestType','Invoke-ProjectTests','Start-GTest','Test-ToolReady')
+Export-ModuleMember -Function @('Get-ProjectTestType', 'Invoke-ProjectTests', 'Start-GTest', 'Test-ToolReady', 'Get-LastTestRunResult')

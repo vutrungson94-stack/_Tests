@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Source validation helpers for PowerShell modules: approved verbs, brace balance, box-drawing chars.
 
@@ -55,7 +55,15 @@ function Get-ProjectRoot {
 function Get-SourceFiles {
     <#
     .SYNOPSIS
-        Discover .ps1/.psm1 files under project root, excluding standard noise directories.
+        Discover source files under project root, excluding standard noise directories.
+    .DESCRIPTION
+        Exclusion is matched against path SEGMENTS RELATIVE to the project root,
+        never against the absolute path. The previous absolute-path match made
+        the harness exclude itself when the root being validated was `_Tests`
+        (every file lived under a directory whose name contained `_Tests`), so
+        the gate scanned zero files and still reported success. Relative
+        matching keeps a nested `_Tests` folder excluded from a workspace scan
+        while still validating the harness when the harness is the root.
     #>
     param(
         [Parameter(Mandatory)][string]$ProjectRoot,
@@ -64,20 +72,89 @@ function Get-SourceFiles {
     )
     if (-not (Test-Path -LiteralPath $ProjectRoot)) { return @() }
 
+    $rootPath = (Get-Item -LiteralPath $ProjectRoot).FullName
     $results = @()
     foreach ($pattern in $Include) {
         $files = Get-ChildItem -LiteralPath $ProjectRoot -Recurse -Filter $pattern -File -ErrorAction SilentlyContinue |
             Where-Object {
-                $dir = $_.DirectoryName
+                $relative = $_.FullName.Substring($rootPath.Length) -replace '^[\\/]+', ''
+                $segments = $relative -split '[\\/]'
                 $exclude = $false
-                foreach ($ed in $ExcludeDirs) {
-                    if ($dir -match ([regex]::Escape($ed) + '(?:$|\\)')) { $exclude = $true; break }
+                foreach ($segment in $segments) {
+                    if ($segment -in $ExcludeDirs) { $exclude = $true; break }
                 }
                 -not $exclude
             }
         $results += $files
     }
     return $results | Sort-Object FullName -Unique
+}
+
+function Get-SourceInventory {
+    <#
+    .SYNOPSIS
+        Count supported source files by language under a project root.
+    .DESCRIPTION
+        One directory walk classifies every source file the harness can reason
+        about. The inventory is the evidence that a validation run is not
+        vacuous: when a language reports files here but a checker scanned zero,
+        that is a checker defect, not a pass.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot,
+        [string[]]$ExcludeDirs = @('_Tests', 'bin', 'obj', 'node_modules', '.git', 'publish-output',
+            'build-reports', 'build-output', 'dist', 'TestResults', '.vs', '.idea', '.vscode')
+    )
+    if (-not (Test-Path -LiteralPath $ProjectRoot -PathType Container)) {
+        return [PSCustomObject]@{ ProjectRoot = $ProjectRoot; Total = 0; Languages = @() }
+    }
+
+    $rootPath = (Get-Item -LiteralPath $ProjectRoot).FullName
+    $languageByExtension = @{
+        '.ps1'  = 'powershell'; '.psm1' = 'powershell'; '.psd1' = 'powershell'
+        '.cs'   = 'csharp'
+        '.ts'   = 'typescript'; '.tsx' = 'typescript'; '.jsx' = 'typescript'
+        '.js'   = 'javascript'; '.mjs' = 'javascript'; '.cjs' = 'javascript'
+        '.py'   = 'python'
+        '.go'   = 'go'
+        '.rs'   = 'rust'
+        '.java' = 'java'
+        '.bas'  = 'vb6'; '.cls' = 'vb6'; '.frm' = 'vb6'; '.vbp' = 'vb6'
+    }
+
+    $buckets = @{}
+    foreach ($file in (Get-ChildItem -LiteralPath $ProjectRoot -Recurse -File -ErrorAction SilentlyContinue)) {
+        $relative = $file.FullName.Substring($rootPath.Length) -replace '^[\\/]+', ''
+        $segments = $relative -split '[\\/]'
+        $excluded = $false
+        foreach ($segment in $segments) {
+            if ($segment -in $ExcludeDirs) { $excluded = $true; break }
+        }
+        if ($excluded) { continue }
+
+        $extension = $file.Extension.ToLowerInvariant()
+        if (-not $languageByExtension.ContainsKey($extension)) { continue }
+        $language = $languageByExtension[$extension]
+        if (-not $buckets.ContainsKey($language)) { $buckets[$language] = @() }
+        $buckets[$language] += $file.FullName
+    }
+
+    $languages = @()
+    foreach ($name in ($buckets.Keys | Sort-Object)) {
+        $languages += [PSCustomObject]@{
+            Name  = $name
+            Count = @($buckets[$name]).Count
+            Files = @($buckets[$name])
+        }
+    }
+    $total = 0
+    foreach ($language in $languages) { $total += $language.Count }
+
+    return [PSCustomObject]@{
+        ProjectRoot = $rootPath
+        Total       = $total
+        Languages   = @($languages)
+    }
 }
 
 function Test-ApprovedVerb {
@@ -407,6 +484,18 @@ function Invoke-SourceValidation {
 
     $total = $checkCount
 
+    # Evidence for the anti-vacuity rule: every PowerShell check reports how
+    # many files it actually had available. A zero here with a non-zero
+    # inventory is a scanner defect and must be treated as a failure by the
+    # caller, never as a pass.
+    $psScanned = @(Get-SourceFiles -ProjectRoot $ProjectRoot -Include @('*.ps1', '*.psm1') -ExcludeDirs @('_Tests', 'bin', 'obj', 'node_modules', '.git', 'publish-output', 'build-reports')).Count
+    foreach ($r in $results) {
+        $r | Add-Member -NotePropertyName Scanned -NotePropertyValue $psScanned -Force
+        $r | Add-Member -NotePropertyName Skipped -NotePropertyValue $false -Force
+        $r | Add-Member -NotePropertyName Reason -NotePropertyValue '' -Force
+        $r | Add-Member -NotePropertyName Language -NotePropertyValue 'powershell' -Force
+    }
+
     return [PSCustomObject]@{
         ProjectRoot = $ProjectRoot
         Timestamp   = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
@@ -414,6 +503,9 @@ function Invoke-SourceValidation {
             Pass     = $summary.Pass
             Fail     = $summary.Fail
             Total    = $total
+            Skipped  = 0
+            Advisory = $summary.Advisory
+            Scanned  = $psScanned
             Warnings = $summary.Warnings
         }
         Results     = @($results)
@@ -704,50 +796,118 @@ function Format-ValidationResult {
         Write-Host "  ========================" -ForegroundColor Cyan
         Write-Host "  Project : $($Result.ProjectRoot)"
         Write-Host "  Time    : $($Result.Timestamp)"
+
+        $inventory = $null
+        if ($Result.PSObject.Properties['Inventory']) { $inventory = $Result.Inventory }
+        if ($inventory -and @($inventory.Languages).Count -gt 0) {
+            $languageText = (@($inventory.Languages) | ForEach-Object { "$($_.Name)=$($_.Count)" }) -join ', '
+            Write-Host "  Sources : $languageText" -ForegroundColor DarkGray
+        }
         Write-Host ""
 
-          foreach ($r in $Result.Results) {
-              # An advisory check is reported with its own icon and colour:
-              # the findings are real, but they are conventions, not defects.
-              $isAdvisory = $r.Check -in @('ApprovedVerbs', 'StrictMode')
-              $icon = if ($r.Pass) { '[v]' } elseif ($isAdvisory) { '[!]' } else { '[x]' }
-              $color = if ($r.Pass) { 'Green' } elseif ($isAdvisory) { 'Yellow' } else { 'Red' }
-              Write-Host "  $icon $($r.Check): $($r.Count) issue(s)" -ForegroundColor $color
+        foreach ($r in @($Result.Results)) {
+            # A skipped check is not a pass. It is printed with its own icon and
+            # its reason, and it is excluded from the pass/fail total so a
+            # missing toolchain can never inflate the green count.
+            if ($r.PSObject.Properties['Skipped'] -and $r.Skipped) {
+                Write-Host "  [~] $($r.Check): SKIP ($($r.Reason))" -ForegroundColor DarkGray
+                continue
+            }
 
-            if ($r.Count -gt 0 -and $r.Details.Count -gt 0) {
-                $first = $r.Details | Select-Object -First 3
+            # An advisory check is reported with its own icon and colour:
+            # the findings are real, but they are conventions, not defects.
+            $isAdvisory = $r.Check -in @('ApprovedVerbs', 'StrictMode')
+            $icon = if ($r.Pass) { '[v]' } elseif ($isAdvisory) { '[!]' } else { '[x]' }
+            $color = if ($r.Pass) { 'Green' } elseif ($isAdvisory) { 'Yellow' } else { 'Red' }
+            $scannedNote = ''
+            if ($r.PSObject.Properties['Scanned'] -and $r.Scanned -gt 0) { $scannedNote = " [$($r.Scanned) file(s)]" }
+            Write-Host "  $icon $($r.Check): $($r.Count) issue(s)$scannedNote" -ForegroundColor $color
+
+            $detailCount = @($r.Details).Count
+            if ($r.Count -gt 0 -and $detailCount -gt 0) {
+                $first = @($r.Details) | Select-Object -First 3
                 foreach ($d in $first) {
                     $detail = ""
                     if ($d.File) { $detail += "$($d.File)" }
                     if ($d.Function) { $detail += " | $($d.Function)" }
                     if ($d.Diff) { $detail += " | diff=$($d.Diff) (open=$($d.OpenCount), close=$($d.CloseCount))" }
-                            if ($d.Verb) { $detail += " | verb='$($d.Verb)' -> suggest: $($d.Suggestion)" }
+                    if ($d.Verb) { $detail += " | verb='$($d.Verb)' -> suggest: $($d.Suggestion)" }
                     if ($d.ProblemChars) { $detail += " | $($d.TotalCount) chars: $($d.ProblemChars.Keys -join ', ')" }
                     if ($d.Issue) { $detail += " | $($d.Issue)" }
+                    if ($d.Error) { $detail += " | $($d.Error)" }
                     if ($d.Line) { $detail += " (line $($d.Line))" }
                     Write-Host "       $detail" -ForegroundColor DarkGray
                 }
-                if ($r.Details.Count -gt 3) {
-                    Write-Host "       ... and $($r.Details.Count - 3) more" -ForegroundColor DarkGray
+                if ($detailCount -gt 3) {
+                    Write-Host "       ... and $($detailCount - 3) more" -ForegroundColor DarkGray
                 }
             }
         }
 
-          Write-Host ""
-          $s = $Result.Summary
-          $overallColor = if ($s.Fail -eq 0) { 'Green' } else { 'Red' }
-          Write-Host "  Summary: $($s.Pass)/$($s.Total) passed, $($s.Fail) failed" -ForegroundColor $overallColor
-          if ($s.Advisory -gt 0) {
-              Write-Host "  Advisory: $($s.Advisory) check(s) with convention findings (not blocking)" -ForegroundColor Yellow
-              foreach ($m in @($s.AdvisoryMessages)) { Write-Host "    - $m" -ForegroundColor DarkGray }
-          }
-          Write-Host ""
+        Write-Host ""
+        $s = $Result.Summary
+        $overallColor = if ($s.Fail -eq 0) { 'Green' } else { 'Red' }
+        Write-Host "  Summary: $($s.Pass)/$($s.Total) passed, $($s.Fail) failed" -ForegroundColor $overallColor
+
+        # Per-language evidence. A project whose C# was skipped must not look
+        # fully validated just because the PowerShell checks passed.
+        $languageNames = @()
+        if ($inventory) { $languageNames = @($inventory.Languages | ForEach-Object { [string]$_.Name }) }
+        $resultLanguages = @($Result.Results | Where-Object {
+            $_.PSObject.Properties['Language'] -and $_.Language
+        } | ForEach-Object { [string]$_.Language })
+        $allLanguages = @($languageNames + $resultLanguages) | Sort-Object -Unique
+        $incompleteLanguages = @()
+        foreach ($languageName in $allLanguages) {
+            $languageResults = @($Result.Results | Where-Object {
+                $_.PSObject.Properties['Language'] -and $_.Language -eq $languageName
+            })
+            if ($languageResults.Count -eq 0) { continue }
+            $languageSkipped = @($languageResults | Where-Object { $_.PSObject.Properties['Skipped'] -and $_.Skipped }).Count
+            $languageChecked = @($languageResults | Where-Object { -not ($_.PSObject.Properties['Skipped'] -and $_.Skipped) }).Count
+            $languageFailed = @($languageResults | Where-Object {
+                -not ($_.PSObject.Properties['Skipped'] -and $_.Skipped) -and -not $_.Pass -and $_.Check -notin @('ApprovedVerbs', 'StrictMode')
+            }).Count
+            $inventoryCount = 0
+            if ($inventory) {
+                $inventoryLanguage = @($inventory.Languages | Where-Object { $_.Name -eq $languageName })
+                if ($inventoryLanguage.Count -gt 0) { $inventoryCount = [int]$inventoryLanguage[0].Count }
+            }
+            if ($languageSkipped -gt 0 -and $languageChecked -eq 0) {
+                $incompleteLanguages += $languageName
+                Write-Host "  $languageName : SKIPPED ($inventoryCount file(s) present, 0 check(s) ran)" -ForegroundColor Yellow
+            } elseif ($languageFailed -gt 0) {
+                Write-Host "  $languageName : FAILED ($languageFailed of $languageChecked check(s), $inventoryCount file(s))" -ForegroundColor Red
+            } else {
+                Write-Host "  $languageName : checked ($languageChecked check(s), $inventoryCount file(s))" -ForegroundColor Green
+            }
+        }
+
+        if ($s.Fail -gt 0) {
+            Write-Host "  Verdict : FAIL" -ForegroundColor Red
+        } elseif ($incompleteLanguages.Count -gt 0) {
+            Write-Host "  Verdict : INCOMPLETE - not checked: $($incompleteLanguages -join ', ')" -ForegroundColor Yellow
+        } else {
+            Write-Host "  Verdict : PASS (all detected languages checked)" -ForegroundColor Green
+        }
+
+        if ($s.PSObject.Properties['Skipped'] -and $s.Skipped -gt 0) {
+            Write-Host "  Skipped: $($s.Skipped) check(s) (not counted as passes)" -ForegroundColor DarkGray
+        }
+        if ($s.PSObject.Properties['Scanned']) {
+            Write-Host "  Scanned: $($s.Scanned) file(s)" -ForegroundColor DarkGray
+        }
+        if ($s.PSObject.Properties['Advisory'] -and $s.Advisory -gt 0) {
+            Write-Host "  Advisory: $($s.Advisory) check(s) with convention findings (not blocking)" -ForegroundColor Yellow
+            foreach ($m in @($s.AdvisoryMessages)) { Write-Host "    - $m" -ForegroundColor DarkGray }
+        }
+        Write-Host ""
 
         if ($PassThru) { $Result }
     }
 }
 
-Export-ModuleMember -Function @('Get-ProjectRoot', 'Get-SourceFiles',
+Export-ModuleMember -Function @('Get-ProjectRoot', 'Get-SourceFiles', 'Get-SourceInventory',
     'Test-ApprovedVerb', 'Test-BraceBalance', 'Test-BoxDrawing', 'Test-StrictMode',
     'Test-ExportedFunctions', 'Test-PS51Compatibility',
     'Invoke-SourceValidation', 'Format-ValidationResult'

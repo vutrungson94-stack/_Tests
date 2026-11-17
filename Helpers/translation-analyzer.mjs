@@ -146,9 +146,9 @@ function scanForUsedKeys(projectRoot, keysToFind) {
                             pos = content.indexOf(searchStr, pos + 1);
                         }
                     }
-                    if (content.includes(`data-i18n="` + key + '"`) || 
-                        content.includes(`data-i18n-attr="` + key + '"`) || 
-                        content.includes(`data-i18n-attr="`) {
+                    if (content.includes(`data-i18n="${key}"`) ||
+                        content.includes(`data-i18n-attr="${key}"`) ||
+                        content.includes(`data-i18n-attr="`)) {
                         if (content.includes(`:${key}"`)) {
                             usedKeys.add(key);
                         }

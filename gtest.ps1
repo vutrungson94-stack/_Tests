@@ -23,7 +23,25 @@ param(
     [switch]$NonInteractive,
     [switch]$Help,
     [switch]$SelfTest,
-    [switch]$SyntaxCheck
+    [switch]$SyntaxCheck,
+    [string]$ReportPath = '',
+    [switch]$NoReport,
+    [switch]$Json,
+    [switch]$Coverage,
+    [switch]$SupplyChain,
+    [switch]$Mutation,
+    [switch]$All,
+    [switch]$List,
+    [switch]$Doctor,
+    [string]$WorkspaceRoot = '',
+    [string[]]$Include = @(),
+    [string[]]$Exclude = @('_Tests', 'build-reports', 'logs'),
+    [int]$WorkspaceTimeoutSeconds = 0,
+    [int]$Parallel = 1,
+    [switch]$HtmlReport,
+    [switch]$Sarif,
+    [switch]$Changed,
+    [string]$BaseRef = ''
 )
 
 Set-StrictMode -Version 1.0
@@ -55,7 +73,17 @@ function Restore-GTestSelf {
 if ($Help) {
     Write-Host "gtest - portable multi-language test runner"
     Write-Host "Usage: .\gtest.ps1 [-Project <path>] [-Type <type>] [-NonInteractive] [-SelfTest] [-SyntaxCheck]"
+    Write-Host "       [-ReportPath <dir>] [-NoReport] [-Json] [-Coverage] [-SupplyChain] [-Mutation]"
+    Write-Host "       [-All [-WorkspaceRoot <dir>] [-Include <patterns>] [-Exclude <names>] [-WorkspaceTimeoutSeconds <n>] [-Parallel <n>] [-HtmlReport] [-Sarif] [-Changed [-BaseRef <ref>]]]"
+    Write-Host "       [-List] [-Doctor] [-HtmlReport] [-Sarif]"
     Write-Host "Types: dotnet, node, python, go, rust, java-maven, java-gradle, powershell, auto"
+    Write-Host "Workspace: -List prints discovered projects; -All runs each in its own process"
+    Write-Host "           and aggregates JSON reports. -Doctor prints toolchain availability."
+    Write-Host "Reports: JSON + JUnit XML are written to <dir> (default: _Tests/TestResults)."
+    Write-Host "         -NoReport disables files; -Json prints the normalized result as one JSON line."
+    Write-Host "         -Coverage runs the project's coverage command when one exists and records it."
+    Write-Host "         -SupplyChain writes an offline CycloneDX SBOM from the target's lockfile."
+    Write-Host "         -Mutation runs the project mutation tool when installed; otherwise prints SKIP with the reason."
     exit 0
 }
 
@@ -70,6 +98,60 @@ if ($SyntaxCheck) {
     if ($fail -gt 0) { Write-Host "SYNTAX CHECK FAILED: $fail file(s)"; exit 1 }
     Write-Host "SYNTAX CHECK OK: $($files.Count) file(s)"
     exit 0
+}
+
+if ($Doctor) {
+    $doctorModule = Join-Path $scriptRoot 'Modules/Doctor.psm1'
+    Import-Module $doctorModule -Force -Global -DisableNameChecking -ErrorAction Stop
+    Format-HarnessDoctor -Entries (Get-HarnessDoctor)
+    exit 0
+}
+
+if ($List -or $All) {
+    $workspaceModule = Join-Path $scriptRoot 'Modules/WorkspaceRunner.psm1'
+    Import-Module $workspaceModule -Force -Global -DisableNameChecking -ErrorAction Stop
+    $resolvedWorkspace = if ($WorkspaceRoot) { $WorkspaceRoot } else { Split-Path -Parent $scriptRoot }
+    if (-not (Test-Path -LiteralPath $resolvedWorkspace -PathType Container)) {
+        Write-Host "FATAL: workspace root not found: $resolvedWorkspace" -ForegroundColor Red
+        exit 2
+    }
+    if ($List) {
+        $candidates = @(Get-TestProjectCandidate -WorkspaceRoot $resolvedWorkspace -Exclude $Exclude -Include $Include)
+        Write-Host ""
+        Write-Host "  Discovered projects: $($candidates.Count)" -ForegroundColor Cyan
+        Write-Host ""
+        $candidates | Format-Table Name, Type, Path -AutoSize
+        exit 0
+    }
+    $workspaceSummary = Invoke-WorkspaceRun -WorkspaceRoot $resolvedWorkspace -Exclude $Exclude -Include $Include -TimeoutSeconds $WorkspaceTimeoutSeconds -Parallel $Parallel -Changed:$Changed -BaseRef $BaseRef
+    if ($HtmlReport -and -not $NoReport) {
+        $htmlModule = Join-Path $scriptRoot 'Modules/HtmlReport.psm1'
+        Import-Module $htmlModule -Force -Global -DisableNameChecking -ErrorAction Stop
+        $htmlPath = New-HtmlDashboard -Results $workspaceSummary.Projects `
+            -OutputPath (Join-Path $workspaceSummary.ReportRoot 'index.html') -Title 'gtest workspace report'
+        Write-Host "[GTEST] html: $htmlPath"
+    }
+    if ($Sarif -and -not $NoReport) {
+        $sarifModule = Join-Path $scriptRoot 'Modules/SarifReport.psm1'
+        Import-Module $sarifModule -Force -Global -DisableNameChecking -ErrorAction Stop
+        $sarifFindings = @()
+        foreach ($projectResult in @($workspaceSummary.Projects)) {
+            if ($projectResult.Status -in @('FAIL', 'TIMEOUT')) {
+                $message = if ($projectResult.TimedOut) {
+                    "project timed out after $WorkspaceTimeoutSeconds second(s)"
+                } else {
+                    "project test run exited $($projectResult.ExitCode)"
+                }
+                $sarifFindings += [PSCustomObject]@{
+                    RuleId = 'workspace-test-run'; Level = 'error'; Message = "$($projectResult.Name): $message"; File = ''; Line = 0
+                }
+            }
+        }
+        $sarifPath = Join-Path $workspaceSummary.ReportRoot 'index.sarif'
+        $null = New-SarifLog -Findings $sarifFindings -ToolName 'gtest-workspace' -OutputPath $sarifPath
+        Write-Host "[GTEST] sarif: $sarifPath"
+    }
+    exit $workspaceSummary.ExitCode
 }
 
 # ── Tool resolution ──────────────────────────────────────────────────────────
@@ -313,10 +395,135 @@ if (Test-Path -LiteralPath $hygieneModulePath -PathType Leaf) {
 }
 
 $exitCode = 0
+$reportDir = ''
+if (-not $NoReport) {
+    $reportDir = if ($ReportPath) { $ReportPath } else { Join-Path $scriptRoot 'TestResults' }
+}
 try {
-    $exitCode = Start-GTest -Project $Project -Type $Type -NonInteractive:$NonInteractive
+    $exitCode = Start-GTest -Project $Project -Type $Type -NonInteractive:$NonInteractive -ReportPath $reportDir -NoReport:$NoReport -Coverage:$Coverage
 } catch {
     Write-Host "FATAL: $($_.Exception.Message)" -ForegroundColor Red
     $exitCode = 1
+}
+if ($SupplyChain) {
+    $sbomModule = Join-Path $scriptRoot 'Modules/TargetSupplyChain.psm1'
+    if ($NoReport) {
+        Write-Host "[GTEST] sbom: SKIP (-NoReport)"
+    } elseif (-not (Test-Path -LiteralPath $sbomModule -PathType Leaf)) {
+        Write-Host "[GTEST] sbom: SKIP (TargetSupplyChain.psm1 missing)"
+    } else {
+        $projectPath = if ($Project) { (Resolve-Path -LiteralPath $Project).Path } else { (Get-Location).Path }
+        $detectedType = Get-ProjectTestType -ProjectDir $projectPath
+        $sbomLanguage = switch ($detectedType) {
+            'node' { 'node' }
+            'dotnet' { 'dotnet' }
+            'python' { 'python' }
+            default { '' }
+        }
+        if (-not $sbomLanguage) {
+            Write-Host "[GTEST] sbom: SKIP (language '$detectedType' is not supported)"
+        } else {
+            Import-Module $sbomModule -Force -Global -DisableNameChecking -ErrorAction Stop
+            $supplyChainResult = Invoke-TargetSupplyChainChecks -ProjectRoot $projectPath -Language $sbomLanguage -OutputDirectory $reportDir
+            if ($supplyChainResult.Skipped) {
+                Write-Host "[GTEST] sbom: SKIP ($($supplyChainResult.Reason))"
+            } else {
+                Write-Host ("[GTEST] sbom: {0} ({1} component(s))" -f $supplyChainResult.SbomPath, $supplyChainResult.ComponentCount)
+            }
+            if (-not $supplyChainResult.Passed) { $exitCode = 1 }
+        }
+    }
+}
+if ($Mutation) {
+    $mutationModule = Join-Path $scriptRoot 'Modules/MutationCheck.psm1'
+    if (-not (Test-Path -LiteralPath $mutationModule -PathType Leaf)) {
+        Write-Host "[GTEST] mutation: SKIP (MutationCheck.psm1 missing)"
+    } else {
+        $mutationProject = if ($Project) { (Resolve-Path -LiteralPath $Project).Path } else { (Get-Location).Path }
+        $detectedType = Get-ProjectTestType -ProjectDir $mutationProject
+        $mutationLanguage = switch ($detectedType) {
+            'node' { 'node' }
+            'dotnet' { 'dotnet' }
+            'python' { 'python' }
+            default { '' }
+        }
+        if (-not $mutationLanguage) {
+            Write-Host "[GTEST] mutation: SKIP (language '$detectedType' is not supported)"
+        } else {
+            Import-Module $mutationModule -Force -Global -DisableNameChecking -ErrorAction Stop
+            $mutationResult = Invoke-TargetMutationCheck -ProjectRoot $mutationProject -Type $mutationLanguage
+            if ($mutationResult.Skipped) {
+                Write-Host "[GTEST] mutation: SKIP ($($mutationResult.Reason))"
+            } else {
+                $scoreText = if ($null -ne $mutationResult.Score) { "$($mutationResult.Score)%" } else { 'score not parsed' }
+                Write-Host ("[GTEST] mutation: {0} ({1})" -f $scoreText, $mutationResult.Reason)
+            }
+            if (-not $mutationResult.Passed) { $exitCode = 1 }
+        }
+    }
+}
+if ($HtmlReport) {
+    if ($NoReport) {
+        Write-Host "[GTEST] html: SKIP (-NoReport)"
+    } else {
+        $lastRun = Get-LastTestRunResult
+        if ($null -ne $lastRun) {
+            $status = if ($lastRun.SkipReason) { 'SKIP' } elseif ($lastRun.ExitCode -eq 0) { 'PASS' } else { 'FAIL' }
+            $reportFile = Get-ChildItem -LiteralPath $reportDir -Filter 'gtest-*.json' -File -ErrorAction SilentlyContinue |
+                Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            $htmlRow = [PSCustomObject]@{
+                Name = Split-Path -Leaf $lastRun.Project
+                Type = $lastRun.Type
+                Status = $status
+                Passed = $lastRun.Passed
+                Failed = $lastRun.Failed
+                Skipped = $lastRun.Skipped
+                ExitCode = $lastRun.ExitCode
+                SkipReason = $lastRun.SkipReason
+                ReportPath = $(if ($reportFile) { $reportFile.FullName } else { '' })
+                TimedOut = $false
+            }
+            $htmlModule = Join-Path $scriptRoot 'Modules/HtmlReport.psm1'
+            Import-Module $htmlModule -Force -Global -DisableNameChecking -ErrorAction Stop
+            $htmlPath = New-HtmlDashboard -Results @($htmlRow) `
+                -OutputPath (Join-Path $reportDir 'dashboard.html') `
+                -Title ("gtest - " + (Split-Path -Leaf $lastRun.Project))
+            Write-Host "[GTEST] html: $htmlPath"
+        }
+    }
+}
+if ($Sarif) {
+    if ($NoReport) {
+        Write-Host "[GTEST] sarif: SKIP (-NoReport)"
+    } else {
+        $lastRun = Get-LastTestRunResult
+        $sarifFindings = @()
+        if ($null -ne $lastRun) {
+            if ($lastRun.SkipReason) {
+                $sarifFindings += [PSCustomObject]@{
+                    RuleId = 'test-skip'; Level = 'note'
+                    Message = "$(Split-Path -Leaf $lastRun.Project): $($lastRun.SkipReason)"
+                    File = ''; Line = 0
+                }
+            } elseif ($lastRun.ExitCode -ne 0) {
+                $sarifFindings += [PSCustomObject]@{
+                    RuleId = 'test-run'; Level = 'error'
+                    Message = "$(Split-Path -Leaf $lastRun.Project): test run exited $($lastRun.ExitCode)"
+                    File = ''; Line = 0
+                }
+            }
+        }
+        $sarifModule = Join-Path $scriptRoot 'Modules/SarifReport.psm1'
+        Import-Module $sarifModule -Force -Global -DisableNameChecking -ErrorAction Stop
+        $sarifPath = Join-Path $reportDir 'gtest.sarif'
+        $null = New-SarifLog -Findings $sarifFindings -ToolName 'gtest' -OutputPath $sarifPath
+        Write-Host "[GTEST] sarif: $sarifPath"
+    }
+}
+if ($Json) {
+    $lastRun = Get-LastTestRunResult
+    if ($null -ne $lastRun) {
+        ConvertTo-TestRunJson -Result $lastRun | ConvertTo-Json -Depth 6 -Compress
+    }
 }
 exit $exitCode

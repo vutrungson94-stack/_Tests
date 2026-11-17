@@ -102,4 +102,153 @@ This document is not a SCAMPI appraisal, not a certification, and must
 never be cited as either. ADR-0003-style no-self-certification applies
 to this repository too.
 
+## Update 2026-11-17 — multi-language source validation
 
+- Source validation takes a language inventory and runs PowerShell, C#, JavaScript,
+  TypeScript, Python, and Go adapters. A detected language inspected by zero files
+  is a `SourceDiscovery` failure; a missing toolchain is a printed SKIP and the
+  report says `Verdict : INCOMPLETE` instead of implying a full pass.
+- The harness now validates itself again. The old absolute-path exclusion dropped
+  the whole `_Tests` tree when `_Tests` was the project root, so the validation
+  gate had been scanning zero files.
+- Negative controls live in `Tests/SourceValidation.Tests.ps1` (10 tests; 8 passed,
+  2 skipped on this host: Roslyn is unavailable because no .NET SDK is installed,
+  and the skip-budget case does not apply when both Python and Node are present).
+- The harness suite is 55 tests in 9 files; `-SelfTest` remains 7 gates and exited
+  0 with 53 passed and 2 skipped on this host.
+- `Helpers/translation-analyzer.mjs` contained a real syntax error (a broken
+  template literal and a missing parenthesis); the new `node --check` adapter
+  found it and it was fixed. This is evidence that the adapter can fail, not
+  only pass.
+
+## Update 2026-11-17 — normalized test reports and adapter controls
+
+- `Modules/TestReport.psm1` owns the result schema, toolchain output parsers
+  (`dotnet`, Node TAP, pytest/unittest, Pester, Cargo, Maven, Go) and the JSON +
+  JUnit writers. Counts are never fabricated: `counts.parsed=false` when the
+  summary is absent, and the exit code remains the verdict.
+- `Invoke-ProjectTests` streams and captures each run, records duration, exit
+  code, counts and skip reason, and writes reports when `-ReportPath` is set.
+  `gtest.ps1` writes to `TestResults/` by default and supports `-ReportPath`,
+  `-NoReport` and `-Json`.
+- New committed controls: `Tests/TestReport.Tests.ps1` (13 tests) and
+  `Tests/TestRunnerAdapters.Tests.ps1` (6 tests). The adapter suite runs real
+  Node and Python pass/fail fixtures; both report parsed counts.
+- Harness suite is now 127 tests in 23 files; `-SelfTest` remains 7 gates and
+  exited 0 with `126 passed, 0 failed, 1 skipped` on this host. CI runs the
+  suite on Ubuntu and Windows and installs .NET 8 for the C# negative control.
+- `gtest -Coverage` runs the project's own coverage command when one exists
+  (Node `coverage` script), records command/exit/enforced in the JSON report,
+  and states the reason instead of inventing a percentage when no adapter
+  applies.
+
+## Update 2026-11-17 — C# test evidence unlocked
+
+- `Helpers/DotnetLocator.psm1` finds a real SDK through PATH, `DOTNET_ROOT`
+  or the user profile; a runtime-only `dotnet` on PATH no longer hides the SDK.
+  No machine path is embedded in the harness, and `NoHardcodedPaths.Tests.ps1`
+  enforces that rule with a planted-path negative control.
+- xUnit adapter discovery: when VSTest cannot load the adapter from the output
+  folder, the runner passes `--test-adapter-path` from the NuGet cache.
+- Zero-test detection: a command that exits 0 while printing
+  `No test is available` is a failure. This caught a real fake green in
+  `DotnetSdkPortableUpdater` before the adapter path was fixed.
+- Test evidence: `DotnetSdkPortableUpdater` 89 xUnit tests pass;
+  `RAMCleaner` 47 Pester tests pass; `TrueCapacityTester` passes its headless
+  `--self-check` gate. Baselines were added for all three target projects.
+- The harness suite is 127 tests in 23 files; `-SelfTest` exited 0 with
+  `126 passed, 0 failed, 1 skipped` (the one skip is the source-validation
+  case that only runs when Python or Node is missing).
+- Enterprise hygiene now also routes PowerShell projects through
+  `ProcessMetrics` (`orphanModules`, `duplicateFunctions`, `hardcodedPaths`).
+  A project with `process-baseline.json` is ratcheted; without one it is
+  measured and SKIPPED with a reason. The duplicate-function fixture is the
+  negative control (RATCHET VIOLATION). The metric now treats "zero modules"
+  and "zero functions" as parity instead of 0% adoption, so a single-file
+  PowerShell tool can commit a floor of 1 without a false red.
+- A real `SonVuDev-Upload` run through gtest on the current tree (report
+  `gtest-SonVuDev-Upload-20261117-185251-712.json`) produced `670 passed,
+  0 failed, 670 total` and exit 0, including the new CSP-nonce, SLO-coverage
+  and signed token-rotation tests. The earlier `656 passed, 0 failed` was the
+  `7737679`/`7a620a6` baseline and `652 passed, 3 failed, 655 total` was a
+  pre-`7737679` snapshot whose three `ssr-locale` reds were fixed by that
+  commit; the coverage matrix carries the current evidence and keeps both
+  older results as history.
+- A real `RAMCleaner` run used the new Pester fallback (no .NET SDK) and
+  executed its 47 behavioral tests: `47 passed, 0 failed`. Before this change
+  the dotnet branch returned at the SDK probe and those tests were unreachable.
+
+## Update 2026-11-17 — script hygiene, SBOM, mutation readiness, skip budget
+
+- `Helpers/ScriptHygiene.psm1` extends hygiene to JavaScript/TypeScript/Python:
+  `duplicateFunctions` (top-level names in more than one file) and
+  `hardcodedPaths` (drive-letter, UNC, /home or /Users literals). Baselines are
+  project-owned `script-baseline.json`; no baseline means measured + SKIP.
+  Six tests include duplicate-function and hardcoded-path negative controls.
+- `Modules/TargetSupplyChain.psm1` writes an offline CycloneDX 1.5 SBOM from
+  `package-lock.json`, `obj/project.assets.json` or Python requirements. Five
+  tests cover v3 scoped/dev packages, purls, Python and .NET assets, and the
+  no-manifest SKIP. `gtest -SupplyChain` writes `sbom-<project>.json`.
+- `Modules/MutationCheck.psm1` detects Stryker.NET/StrykerJS/mutmut config and
+  binary. Any missing piece is a SKIP with the exact reason; a score is only
+  reported when the tool actually ran. Five tests cover the skip paths.
+- `Modules/SkipBudget.psm1` reads a project-owned `skip-budget.json`
+  (`maxSkippedTests`, `owner`, `expires`); exceeding it or using an expired
+  budget fails the run. Six tests include the integration path that turns a
+  skip into exit 1.
+- The harness suite is 127 tests in 23 files; `-SelfTest` exited 0 with
+  `126 passed, 0 failed, 1 skipped`.
+
+## Update 2026-11-17 — project-owned tests outside _Tests
+
+- `DotnetSdkPortableUpdater`: 89 xUnit tests pass through `gtest -Project`.
+- `RAMCleaner`: 47 Pester tests pass through the Pester fallback.
+- `TrueCapacityTester`: 1 headless `--self-check` Pester gate passes.
+- `trusted_locations_excel`: 4 Pester tests pass for registry-key construction,
+  system-directory blocking, user-folder allowance and INI parsing. The script
+  gained a dot-source guard so tests do not launch the interactive menu.
+- A `TrueCapacityTester` xUnit project was attempted; it compiled, but the
+  sandboxed testhost aborted with `Win32Exception (5): Access is denied` before
+  any test executed. It was removed rather than recorded as evidence. The
+  verified self-check gate remains in place.
+
+## Update 2026-11-17 — workspace orchestration and doctor
+
+- `Modules/WorkspaceRunner.psm1` discovers project roots under a workspace:
+  one marker in a top-level folder means one project (TrueCapacityTester),
+  several marker roots split into those roots (BAOS/BCTC, BAOS/CheckExcel),
+  and `*.Tests.ps1` without a marker means a PowerShell project.
+- `gtest -List` prints the discovery result; `gtest -All` runs each project in
+  its own `pwsh` process with a separate report directory and aggregates the
+  JSON reports. `-WorkspaceTimeoutSeconds` kills a hanging process tree and
+  records `TIMEOUT`; any failure or timeout makes the workspace exit 1.
+- `Modules/Doctor.psm1` reports toolchain availability/version/path; a missing
+  tool is SKIP, not a harness failure.
+- Tests: 2 doctor tests and 3 workspace tests (discovery, pass/fail
+  aggregation, and a 3-second timeout that kills a hanging Node project).
+- `gtest -List` found 10 project roots in this workspace; `gtest -All` on a
+  two-project fixture produced one PASS and one FAIL with exit 1.
+
+## Update 2026-11-17 — parallel, dashboards, change selection, coverage, SARIF
+
+- `-All -Parallel N` starts up to N workspace projects concurrently while
+  keeping per-project reports and timeouts. The pass/fail fixture produces the
+  same aggregate in sequential and parallel mode.
+- `Modules/HtmlReport.psm1` writes a self-contained dashboard for one project
+  or the whole workspace. Project names and skip reasons are HTML-escaped; the
+  escaping has a negative control.
+- `Modules/ChangeDetector.psm1` selects projects with git working-tree changes
+  (or a `-BaseRef` branch diff). Clean repositories are skipped; non-git folders
+  are reported as unversioned and never treated as changed.
+- Coverage adapters: Cobertura XML, coverage.py JSON and coverlet JSON parsers;
+  .NET uses `--collect:XPlat Code Coverage` when coverlet is referenced, Python
+  uses pytest-cov when installed. Unavailable adapters report
+  `coverage.enforced=false` with the exact reason.
+- `Modules/SarifReport.psm1` emits SARIF 2.1.0. `run-validation.ps1 -SarifPath`
+  converts validation findings; `gtest -Sarif` writes the test-run summary and
+  workspace failures. Severity is error for correctness checks and warning for
+  the two advisory conventions.
+- Tests: 1 parallel workspace test, 2 HTML tests, 5 change-detector tests, 2
+  SARIF tests, plus Cobertura/Python/coverlet parser tests. Harness suite is
+  127 tests in 23 files; `-SelfTest` exited 0 with `126 passed, 0 failed,
+  1 skipped`.

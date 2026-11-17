@@ -1,0 +1,25 @@
+{
+  "description": "Measured C# hygiene envelope (hardcode / orphan / duplication) for the project. Ratchet: raise floors only as findings shrink.",
+  "generatedAtUtc": "2026-11-17T10:12:22.4535355Z",
+  "project": "RAMCleaner",
+  "language": "csharp",
+  "fileCount": 24,
+  "classes": {
+    "duplicateMethods": {
+      "minAdoption": 1.0,
+      "maxOffenders": 0
+    },
+    "orphanPrivateMethods": {
+      "minAdoption": 1.0,
+      "maxOffenders": 0
+    },
+    "hardcodedLiterals": {
+      "minAdoption": 1.0,
+      "maxOffenders": 0
+    },
+    "duplicateMethodBodies": {
+      "minAdoption": 1.0,
+      "maxOffenders": 0
+    }
+  }
+}

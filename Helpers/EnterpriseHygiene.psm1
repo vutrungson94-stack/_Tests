@@ -19,59 +19,60 @@
 #                           normalized token body (>= 20 tokens).
 Set-StrictMode -Version 1.0
 
+$dotnetLocatorPath = Join-Path $PSScriptRoot 'DotnetLocator.psm1'
+if (Test-Path -LiteralPath $dotnetLocatorPath -PathType Leaf) {
+    Import-Module $dotnetLocatorPath -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
+}
+
 $script:EnterpriseRoslynLoaded = $false
 $script:EnterpriseRoslynError = ''
 
 function Import-EnterpriseRoslyn {
     <#
     .SYNOPSIS
-        Load the Roslyn assemblies from the .NET SDK that dotnet itself uses.
+        Load the Roslyn assemblies from a .NET SDK installation.
     .DESCRIPTION
-        The SDK folder is resolved from the dotnet executable on PATH, preferring
-        the version `dotnet --version` reports (global.json pins it). Returns
-        $true when both assemblies are loaded; on failure the reason is kept in
-        $script:EnterpriseRoslynError so the gate can SKIP with a message instead
-        of hard-failing a host that has no .NET SDK.
+        The SDK is located through DotnetLocator, which checks PATH,
+        DOTNET_ROOT and the per-user .dotnet directory. A runtime-only PATH
+        install must not hide a real SDK in the user profile. Returns $true
+        when both assemblies are loaded; on failure the reason is kept in
+        $script:EnterpriseRoslynError so the gate can SKIP with a message.
     #>
     if ($script:EnterpriseRoslynLoaded) { return $true }
 
-    try {
-        $dotnetCmd = Get-Command dotnet -ErrorAction Stop
-    } catch {
-        $script:EnterpriseRoslynError = 'dotnet not found on PATH'
+    $installations = @()
+    if (Get-Command Get-DotnetSdkInstallation -ErrorAction SilentlyContinue) {
+        $installations = @(Get-DotnetSdkInstallation)
+    }
+    if ($installations.Count -eq 0) {
+        $script:EnterpriseRoslynError = 'no .NET SDK installation found (PATH, DOTNET_ROOT, or user profile)'
         return $false
     }
 
-    $dotnetRoot = Split-Path -Parent $dotnetCmd.Source
-    $sdkDir = Join-Path $dotnetRoot 'sdk'
-    if (-not (Test-Path -LiteralPath $sdkDir -PathType Container)) {
-        $script:EnterpriseRoslynError = "no SDK folder under $dotnetRoot"
-        return $false
-    }
+    foreach ($installation in $installations) {
+        $sdkDir = $installation.SdkDir
+        $candidateDirs = @()
+        if ($installation.Version -and (Test-Path -LiteralPath (Join-Path $sdkDir $installation.Version) -PathType Container)) {
+            $candidateDirs += (Join-Path $sdkDir $installation.Version)
+        }
+        $candidateDirs += @(Get-ChildItem -LiteralPath $sdkDir -Directory -ErrorAction SilentlyContinue |
+            Sort-Object Name -Descending | Select-Object -ExpandProperty FullName)
 
-    $version = ''
-    try { $version = (& $dotnetCmd.Source --version 2>$null | Out-String).Trim() } catch { $version = '' }
-    $candidateDirs = @()
-    if ($version -and (Test-Path -LiteralPath (Join-Path $sdkDir $version) -PathType Container)) {
-        $candidateDirs += (Join-Path $sdkDir $version)
-    }
-    $candidateDirs += @(Get-ChildItem -LiteralPath $sdkDir -Directory -ErrorAction SilentlyContinue |
-        Sort-Object Name -Descending | Select-Object -ExpandProperty FullName)
-
-    foreach ($dir in $candidateDirs) {
-        $bincore = Join-Path $dir 'Roslyn\bincore'
-        if (-not (Test-Path -LiteralPath $bincore -PathType Container)) { continue }
-        $coreDll = Join-Path $bincore 'Microsoft.CodeAnalysis.dll'
-        $csDll = Join-Path $bincore 'Microsoft.CodeAnalysis.CSharp.dll'
-        if (-not (Test-Path -LiteralPath $coreDll -PathType Leaf)) { continue }
-        if (-not (Test-Path -LiteralPath $csDll -PathType Leaf)) { continue }
-        try {
-            Add-Type -Path $coreDll -ErrorAction Stop
-            Add-Type -Path $csDll -ErrorAction Stop
-            $script:EnterpriseRoslynLoaded = $true
-            return $true
-        } catch {
-            $script:EnterpriseRoslynError = "load failed: $($_.Exception.Message)"
+        foreach ($dir in $candidateDirs) {
+            $bincore = Join-Path $dir 'Roslyn\bincore'
+            if (-not (Test-Path -LiteralPath $bincore -PathType Container)) { continue }
+            $coreDll = Join-Path $bincore 'Microsoft.CodeAnalysis.dll'
+            $csDll = Join-Path $bincore 'Microsoft.CodeAnalysis.CSharp.dll'
+            if (-not (Test-Path -LiteralPath $coreDll -PathType Leaf)) { continue }
+            if (-not (Test-Path -LiteralPath $csDll -PathType Leaf)) { continue }
+            try {
+                Add-Type -Path $coreDll -ErrorAction Stop
+                Add-Type -Path $csDll -ErrorAction Stop
+                $script:EnterpriseRoslynLoaded = $true
+                return $true
+            } catch {
+                $script:EnterpriseRoslynError = "load failed: $($_.Exception.Message)"
+            }
         }
     }
     if (-not $script:EnterpriseRoslynError) { $script:EnterpriseRoslynError = 'no Roslyn bincore found in any SDK' }
@@ -93,11 +94,26 @@ function Get-EnterpriseProjectLanguage {
     $hasProject = @(Get-ChildItem -LiteralPath $ProjectRoot -Recurse -Depth 5 -File `
         -Include *.csproj, *.sln, *.slnx -ErrorAction SilentlyContinue |
         Where-Object { $_.FullName -notmatch $excludeRe }).Count -gt 0
-    if (-not $hasProject) { return '' }
-    $hasCs = @(Get-ChildItem -LiteralPath $ProjectRoot -Recurse -File -Filter *.cs -ErrorAction SilentlyContinue |
+    if ($hasProject) {
+        $hasCs = @(Get-ChildItem -LiteralPath $ProjectRoot -Recurse -File -Filter *.cs -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -notmatch $excludeRe }).Count -gt 0
+        if ($hasCs) { return 'csharp' }
+    }
+
+    # A PowerShell tool has no .csproj, so the C# probe alone reported
+    # "unknown" and the hygiene gate skipped it without measuring anything.
+    # The harness already owns process metrics for PowerShell; routing the
+    # language here makes that evidence available to target tools too.
+    # Do not route a non-PowerShell project through PowerShell hygiene just
+    # because it carries a build script (*.ps1). Its own language is the honest
+    # answer, and the gate already reports unsupported languages as SKIPPED.
+    if (Test-Path -LiteralPath (Join-Path $ProjectRoot 'package.json') -PathType Leaf) { return 'node' }
+    if (Test-Path -LiteralPath (Join-Path $ProjectRoot 'pyproject.toml') -PathType Leaf) { return 'python' }
+
+    $hasPs = @(Get-ChildItem -LiteralPath $ProjectRoot -Recurse -File -Include *.ps1, *.psm1 -ErrorAction SilentlyContinue |
         Where-Object { $_.FullName -notmatch $excludeRe }).Count -gt 0
-    if (-not $hasCs) { return '' }
-    return 'csharp'
+    if ($hasPs) { return 'powershell' }
+    return ''
 }
 
 function Get-EnterpriseSourceFiles {
@@ -252,9 +268,13 @@ function Get-EnterpriseCSharpMetrics {
         $orphans += ($pv.ContainingType + '.' + $pv.Name + ' (' + $pv.File + ')')
     }
     $privTotal = if ($privates.Count -gt 0) { $privates.Count } else { 1 }
+    # No private methods means no orphans: the class is vacuously at parity.
+    # Reporting 0/1 made a UI-only project look like a 0% failure and forced a
+    # floor of 0 that could never ratchet upward.
+    $privAdoption = if ($privates.Count -eq 0) { 1.0 } else { (($privates.Count - $orphans.Count) / $privTotal) }
     [void]$classes.Add([PSCustomObject]@{
         Class = 'orphanPrivateMethods'; Adopted = ($privates.Count - $orphans.Count); Total = $privates.Count
-        Adoption = (($privates.Count - $orphans.Count) / $privTotal)
+        Adoption = $privAdoption
         Offenders = $orphans
         Metric = 'private methods referenced nowhere else (XAML mentions count)'; Description = 'No unreferenced private methods'
     })
@@ -391,7 +411,45 @@ function Invoke-EnterpriseProjectGate {
 
     $language = Get-EnterpriseProjectLanguage -ProjectRoot $ProjectRoot
     if (-not $language) {
-        return [PSCustomObject]@{ Pass = $true; Skipped = $true; Reason = 'no C# project detected (skipped)'; Metrics = $null }
+        return [PSCustomObject]@{ Pass = $true; Skipped = $true; Reason = 'no supported project detected (skipped)'; Metrics = $null }
+    }
+    if ($language -eq 'powershell') {
+        $processMetricsModule = Join-Path $PSScriptRoot 'ProcessMetrics.psm1'
+        if (-not (Test-Path -LiteralPath $processMetricsModule -PathType Leaf)) {
+            return [PSCustomObject]@{ Pass = $true; Skipped = $true; Reason = 'PowerShell hygiene adapter unavailable (ProcessMetrics.psm1 missing)'; Metrics = $null }
+        }
+        Import-Module $processMetricsModule -Force -Global -DisableNameChecking -ErrorAction Stop
+        $metrics = Get-TestProcessMetrics -ToolRoot $ProjectRoot
+        $trend = Compare-TestProcessTrend -Metrics $metrics -ToolRoot $ProjectRoot
+        if (-not $trend.HasFloor) {
+            return [PSCustomObject]@{
+                Pass = $true; Skipped = $true
+                Reason = 'PowerShell project has no process-baseline.json (measured only, not enforced)'
+                Metrics = $metrics
+            }
+        }
+        $key = Split-Path $ProjectRoot -Leaf
+        Write-Host "  [enterprise] $key (PowerShell, process metrics)"
+        foreach ($c in $metrics.Classes) {
+            Write-Host ("    " + $c.Class + ": " + [math]::Round($c.Adoption * 100, 2) + "% (" + $c.Adopted + "/" + $c.Total + ")")
+            foreach ($o in @($c.Offenders)) { Write-Host ("      - " + $o) }
+        }
+        if (@($trend.Regressions).Count -gt 0) {
+            Write-Host "  [enterprise] RATCHET VIOLATIONS:" -ForegroundColor Red
+            foreach ($r in @($trend.Regressions)) {
+                Write-Host ("    ! " + $r.Class + ": adoption " + [math]::Round($r.Current, 4) + " below floor " + $r.Floor) -ForegroundColor Red
+            }
+            return [PSCustomObject]@{ Pass = $false; Skipped = $false; Reason = 'ratchet violation'; Metrics = $metrics }
+        }
+        return [PSCustomObject]@{ Pass = $true; Skipped = $false; Reason = 'within measured envelope'; Metrics = $metrics }
+    }
+    if ($language -in @('node', 'typescript', 'python')) {
+        $scriptHygieneModule = Join-Path $PSScriptRoot 'ScriptHygiene.psm1'
+        if (-not (Test-Path -LiteralPath $scriptHygieneModule -PathType Leaf)) {
+            return [PSCustomObject]@{ Pass = $true; Skipped = $true; Reason = "language '$language' adapter unavailable (ScriptHygiene.psm1 missing)"; Metrics = $null }
+        }
+        Import-Module $scriptHygieneModule -Force -Global -DisableNameChecking -ErrorAction Stop
+        return Invoke-ScriptHygieneGate -ProjectRoot $ProjectRoot -Language $language
     }
     if ($language -ne 'csharp') {
         return [PSCustomObject]@{ Pass = $true; Skipped = $true; Reason = "language '$language' not measured yet (skipped)"; Metrics = $null }
@@ -448,9 +506,69 @@ function Invoke-EnterpriseProjectGate {
     }
 }
 
+function Test-EnterpriseCSharpSyntax {
+    <#
+    .SYNOPSIS
+        Parse C# sources with the SDK's Roslyn and report syntax errors.
+    .DESCRIPTION
+        Syntax-only: no restore, no build, no project evaluation. This is the
+        C# half of source validation, and it exists so a non-PowerShell project
+        is actually inspected instead of receiving an empty 6/6 pass. A host
+        whose Roslyn cannot load is SKIPPED with the loader's reason.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot,
+        [string[]]$Files = @()
+    )
+
+    $filesToCheck = @($Files)
+    if ($filesToCheck.Count -eq 0) {
+        $filesToCheck = @(Get-EnterpriseSourceFiles -ProjectRoot $ProjectRoot | ForEach-Object { $_.FullName })
+    }
+    if ($filesToCheck.Count -eq 0) {
+        return [PSCustomObject]@{
+            Check = 'CSharpSyntax'; Pass = $true; Count = 0; Scanned = 0
+            Skipped = $true; Reason = 'no C# sources'; Language = 'csharp'; Details = @()
+        }
+    }
+    if (-not (Import-EnterpriseRoslyn)) {
+        return [PSCustomObject]@{
+            Check = 'CSharpSyntax'; Pass = $true; Count = 0; Scanned = 0
+            Skipped = $true; Reason = "Roslyn unavailable: $script:EnterpriseRoslynError"
+            Language = 'csharp'; Details = @()
+        }
+    }
+
+    $details = @()
+    foreach ($path in $filesToCheck) {
+        try {
+            $text = [System.IO.File]::ReadAllText($path)
+            $tree = [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($text)
+            foreach ($diagnostic in $tree.GetDiagnostics()) {
+                if ($diagnostic.Severity -ne [Microsoft.CodeAnalysis.DiagnosticSeverity]::Error) { continue }
+                $span = $diagnostic.Location.GetLineSpan()
+                $details += [PSCustomObject]@{
+                    File  = $path
+                    Line  = ($span.StartLinePosition.Line + 1)
+                    Error = $diagnostic.GetMessage()
+                }
+            }
+        } catch {
+            $details += [PSCustomObject]@{ File = $path; Line = 0; Error = $_.Exception.Message }
+        }
+    }
+
+    return [PSCustomObject]@{
+        Check = 'CSharpSyntax'; Pass = ($details.Count -eq 0); Count = $details.Count
+        Scanned = $filesToCheck.Count; Skipped = $false; Reason = ''
+        Language = 'csharp'; Details = @($details)
+    }
+}
+
 Export-ModuleMember -Function @(
     'Get-EnterpriseProjectLanguage',
     'Get-EnterpriseCSharpMetrics',
+    'Test-EnterpriseCSharpSyntax',
     'New-EnterpriseBaseline',
     'Invoke-EnterpriseProjectGate'
 )

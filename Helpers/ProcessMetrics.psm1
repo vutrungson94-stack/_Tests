@@ -22,9 +22,13 @@ function Get-TestProcessMetrics {
         if ($refs -eq 0) { $orphanCount++; $orphans += $m.Name }
     }
     $modTotal = if ($modules.Count -gt 0) { $modules.Count } else { 1 }
+    # No .psm1 files means no orphan modules: the class is vacuously at parity.
+    # Dividing 0/1 made every single-file PowerShell tool look like a 0%
+    # adoption failure and blocked it from ever committing a floor of 1.
+    $modAdoption = if ($modules.Count -eq 0) { 1.0 } else { (($modules.Count - $orphanCount) / $modTotal) }
     [void]$classes.Add([PSCustomObject]@{
         Class = 'orphanModules'; Adopted = ($modules.Count - $orphanCount); Total = $modules.Count
-        Adoption = (($modules.Count - $orphanCount) / $modTotal); Offenders = $orphans
+        Adoption = $modAdoption; Offenders = $orphans
         Metric = 'psm1 files not referenced anywhere else'; Description = 'No orphan module files'
     })
 
@@ -42,9 +46,10 @@ function Get-TestProcessMetrics {
     }
     $dupNames = @($defs.GetEnumerator() | Where-Object { $_.Value.Count -gt 1 -and $_.Key -ne 'global' })
     $totalNames = if ($defs.Count -gt 0) { $defs.Count } else { 1 }
+    $dupAdoption = if ($defs.Count -eq 0) { 1.0 } else { (($totalNames - $dupNames.Count) / $totalNames) }
     [void]$classes.Add([PSCustomObject]@{
         Class = 'duplicateFunctions'; Adopted = ($totalNames - $dupNames.Count); Total = $totalNames
-        Adoption = (($totalNames - $dupNames.Count) / $totalNames); Offenders = @($dupNames | ForEach-Object { "$($_.Key) ($($_.Value.Count) files)" })
+        Adoption = $dupAdoption; Offenders = @($dupNames | ForEach-Object { "$($_.Key) ($($_.Value.Count) files)" })
         Metric = 'function names defined in more than one file'; Description = 'No duplicate function definitions'
     })
 
@@ -58,9 +63,10 @@ function Get-TestProcessMetrics {
         if ($raw -and ($raw -match "Join-Path[^`r`n]*\\\\[^`r`n]*'")) { $hardFiles += $f.Name }
     }
     $fileTotal = if ($files.Count -gt 0) { $files.Count } else { 1 }
+    $pathAdoption = if ($files.Count -eq 0) { 1.0 } else { (($files.Count - $hardFiles.Count) / $fileTotal) }
     [void]$classes.Add([PSCustomObject]@{
         Class = 'hardcodedPaths'; Adopted = ($files.Count - $hardFiles.Count); Total = $files.Count
-        Adoption = (($files.Count - $hardFiles.Count) / $fileTotal); Offenders = $hardFiles
+        Adoption = $pathAdoption; Offenders = $hardFiles
         Metric = 'files constructing a path with a backslash separator'; Description = 'No hardcoded Windows path separators'
     })
 
