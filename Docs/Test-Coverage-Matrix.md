@@ -25,7 +25,7 @@ source code and either no tests or no enforced gate for them.
 | `PC-Cleanup` | C# `net10.0` | none | C# | none | RED | P3 xUnit + baseline |
 | `RAMCleaner` | C# `net40;net8.0` + PS | Pester `Tests\RamCleaner.Tests.ps1` (47 tests pass) | C#, PS | `gtest` Pester + baseline | GREEN | P3 xUnit for net8 logic if needed |
 | `TrueCapacityTester` | C# `net10.0-windows` | headless `--self-check` smoke test (1 test) | C# | `gtest` Pester + baseline | GREEN | P3 expand self-check cases |
-| `SonVuDev-Upload` | Node ESM | `npm test` (`scripts/run-tests.mjs`), 673 tests pass; `coverage` script with 70/60/70 floors | JS, TS | `_Tests` runs the suite and supports `-Coverage` | GREEN | P3 run `-Coverage` in CI |
+| `SonVuDev-Upload` | Node ESM | `npm test` (`scripts/run-tests.mjs`), 680 tests pass; `coverage` script with 70/60/70 floors | JS, TS | `_Tests` runs the suite and supports `-Coverage` | GREEN | P3 run `-Coverage` in CI |
 | `MouseWheel` | VBA/xlsm + PS/PY `deliver/` | `deliver\RunTests.ps1` | PS, PY | none | PARTIAL | P3 golden workbook + script tests |
 | `File Copy Accelerator` | packaged Windows app (binary/vendor) | none | JS | none | SKIP | keep out of test scope; packaged artifact |
 | `trusted_locations_excel` | PowerShell | Pester `Tests\TrustedLocations.Tests.ps1` (4 tests pass) | PS | `gtest` Pester + static checks | GREEN | expand registry-write tests only with a disposable hive |
@@ -76,11 +76,12 @@ Get-SourceInventory -ProjectRoot "<folder>" | Format-List
   the negative control.
 - Real `SonVuDev-Upload` run through `gtest -Project` on the current tree
   (2026-11-17, report `gtest-SonVuDev-Upload-20261117-185251-712.json`):
-  `673 passed, 0 failed, 673 total`, exit 0 (gtest re-run after the 2026-11-18
-  edge-failover wave; the `670 passed` report below is from the previous run).
+  `680 passed, 0 failed, 680 total`, exit 0 (gtest re-run after the 2026-11-18
+  origin-balancer wave; report `gtest-SonVuDev-Upload-20261118-170154-352.json`).
   The tree adds the CSP nonce for Cloudflare JSD, real Cloudflare SLO coverage,
-  the signed one-click token rotation, and the edge cache/failover headers;
-  `npm test` reports 97 files, all green. The earlier
+  signed one-click token rotation, edge cache/failover headers, and the free
+  origin-balancer tests; `npm test` reports 98 files, all green. The earlier
+  `673 passed` and `670 passed` reports are from previous waves. The earlier
   `656 passed, 0 failed` was the `7737679`/`7a620a6` baseline, and
   `652 passed, 3 failed, 655 total` was a pre-`7737679` snapshot whose three
   reds were exactly the defects that commit fixed (inline locale registry
