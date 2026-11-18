@@ -167,9 +167,11 @@ to this repository too.
   and "zero functions" as parity instead of 0% adoption, so a single-file
   PowerShell tool can commit a floor of 1 without a false red.
 - A real `SonVuDev-Upload` run through gtest on the current tree (report
-  `gtest-SonVuDev-Upload-20261117-185251-712.json`) produced `670 passed,
-  0 failed, 670 total` and exit 0, including the new CSP-nonce, SLO-coverage
-  and signed token-rotation tests. The earlier `656 passed, 0 failed` was the
+  `gtest-SonVuDev-Upload-20261118-163712-613.json`) produced `673 passed,
+  0 failed, 673 total` and exit 0, adding the edge-cache failover regression
+  tests on top of the CSP-nonce, SLO-coverage and signed token-rotation tests.
+  The `670 passed` report (`gtest-SonVuDev-Upload-20261117-185251-712.json`)
+  was the previous wave; `656 passed, 0 failed` was the
   `7737679`/`7a620a6` baseline and `652 passed, 3 failed, 655 total` was a
   pre-`7737679` snapshot whose three `ssr-locale` reds were fixed by that
   commit; the coverage matrix carries the current evidence and keeps both
