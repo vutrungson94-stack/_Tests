@@ -124,7 +124,7 @@ if ($List -or $All) {
         $candidates | Format-Table Name, Type, Path -AutoSize
         exit 0
     }
-    $workspaceSummary = Invoke-WorkspaceRun -WorkspaceRoot $resolvedWorkspace -Exclude $Exclude -Include $Include -TimeoutSeconds $WorkspaceTimeoutSeconds -Parallel $Parallel -Changed:$Changed -BaseRef $BaseRef
+    $workspaceSummary = Invoke-WorkspaceRun -WorkspaceRoot $resolvedWorkspace -Exclude $Exclude -Include $Include -TimeoutSeconds $WorkspaceTimeoutSeconds -Parallel $Parallel -Changed:$Changed -BaseRef $BaseRef -Coverage:$Coverage
     if ($HtmlReport -and -not $NoReport) {
         $htmlModule = Join-Path $scriptRoot 'Modules/HtmlReport.psm1'
         Import-Module $htmlModule -Force -Global -DisableNameChecking -ErrorAction Stop

@@ -117,7 +117,8 @@ function Start-WorkspaceProject {
         [Parameter(Mandatory)]$Candidate,
         [Parameter(Mandatory)][string]$ReportRoot,
         [Parameter(Mandatory)][string]$GTestPath,
-        [Parameter(Mandatory)][string]$Pwsh
+        [Parameter(Mandatory)][string]$Pwsh,
+        [switch]$Coverage
     )
 
     $safeName = $Candidate.Name -replace '[^A-Za-z0-9._-]', '_'
@@ -128,8 +129,9 @@ function Start-WorkspaceProject {
     $stdoutPath = Join-Path $reportDir 'stdout.log'
     $stderrPath = Join-Path $reportDir 'stderr.log'
 
-    $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Project "{1}" -Type {2} -NonInteractive -ReportPath "{3}"' -f `
-        $GTestPath, $Candidate.Path, $Candidate.Type, $reportDir
+    $coverageFlag = if ($Coverage) { ' -Coverage' } else { '' }
+    $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Project "{1}" -Type {2} -NonInteractive -ReportPath "{3}"{4}' -f `
+        $GTestPath, $Candidate.Path, $Candidate.Type, $reportDir, $coverageFlag
     $process = Start-Process -FilePath $Pwsh -ArgumentList $arguments -PassThru -NoNewWindow `
         -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
     return [PSCustomObject]@{
@@ -229,7 +231,8 @@ function Invoke-WorkspaceRun {
         [int]$Parallel = 1,
         [switch]$Changed,
         [string]$BaseRef = '',
-        [string]$ReportRoot = ''
+        [string]$ReportRoot = '',
+        [switch]$Coverage
     )
 
     $scriptRoot = Split-Path -Parent $PSScriptRoot
@@ -266,7 +269,7 @@ function Invoke-WorkspaceRun {
         $jobs = @()
         foreach ($candidate in $batch) {
             try {
-                $jobs += Start-WorkspaceProject -Candidate $candidate -ReportRoot $ReportRoot -GTestPath $gtestPath -Pwsh $pwsh
+                $jobs += Start-WorkspaceProject -Candidate $candidate -ReportRoot $ReportRoot -GTestPath $gtestPath -Pwsh $pwsh -Coverage:$Coverage
             } catch {
                 $results += [PSCustomObject]@{
                     Name = $candidate.Name; Type = $candidate.Type; ExitCode = 1
@@ -286,6 +289,26 @@ function Invoke-WorkspaceRun {
     $skippedCount = @($results | Where-Object { $_.Status -eq 'SKIP' }).Count
     Write-Host ""
     Write-Host ("  Workspace summary: {0} passed, {1} failed/timeout, {2} skipped" -f $passedCount, $failedCount, $skippedCount) -ForegroundColor $(if ($failedCount -gt 0) { 'Red' } else { 'Green' })
+    if ($Coverage) {
+        $covRows = @()
+        foreach ($r in $results) {
+            if ($r.ReportPath -and (Test-Path -LiteralPath $r.ReportPath -PathType Leaf)) {
+                try {
+                    $rep = Get-Content -LiteralPath $r.ReportPath -Raw -Encoding UTF8 | ConvertFrom-Json
+                    if ($rep.coverage -and $null -ne $rep.coverage.LineRate) {
+                        $covRows += [PSCustomObject]@{ Name = $r.Name; LineRate = [double]$rep.coverage.LineRate }
+                    }
+                } catch { }
+            }
+        }
+        if ($covRows.Count -gt 0) {
+            $avg = ($covRows | Measure-Object -Property LineRate -Average).Average
+            Write-Host ("  Coverage: {0} project(s), mean line rate {1:P1}" -f $covRows.Count, $avg) -ForegroundColor Cyan
+            foreach ($cr in $covRows) { Write-Host ("    {0}: {1:P1}" -f $cr.Name, $cr.LineRate) }
+        } else {
+            Write-Host "  Coverage: no project reported a line rate" -ForegroundColor Yellow
+        }
+    }
     Write-Host ""
 
     return [PSCustomObject]@{
