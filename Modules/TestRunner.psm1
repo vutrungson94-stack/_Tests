@@ -596,12 +596,47 @@ function Invoke-ProjectTests {
                 }
                 Push-Location $ProjectDir
                 try {
-                    $capture = Invoke-CapturedCommand -FilePath 'mvn' -Arguments @('test')
-                    $exitCode = $capture.ExitCode
-                    $capturedOutput = $capture.Output
-                    $durationSeconds = $capture.DurationSeconds
-                    $commandText = 'mvn test'
-                    $counts = Get-TestCountsFromOutput -Type 'java-maven' -Output $capturedOutput
+                    if ($Coverage) {
+                        $capture = Invoke-CapturedCommand -FilePath 'mvn' -Arguments @('test', 'jacoco:report')
+                        $exitCode = $capture.ExitCode
+                        $capturedOutput = $capture.Output
+                        $durationSeconds = $capture.DurationSeconds
+                        $commandText = 'mvn test jacoco:report'
+                        $counts = Get-TestCountsFromOutput -Type 'java-maven' -Output $capturedOutput
+                        $jacocoCsv = Get-ChildItem -Path $ProjectDir -Recurse -Filter 'jacoco.csv' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+                        if ($jacocoCsv) {
+                            # jacoco.csv columns: GROUP,PACKAGE,CLASS,INSTRUCTION_MISSED,INSTRUCTION_COVERED,BRANCH_MISSED,BRANCH_COVERED,LINE_MISSED,LINE_COVERED,COMPLEXITY_MISSED,COMPLEXITY_COVERED,METHOD_MISSED,METHOD_COVERED
+                            $lines = @(Get-Content -LiteralPath $jacocoCsv.FullName | Select-Object -Skip 1)
+                            $lineMissed = 0; $lineCovered = 0
+                            foreach ($l in $lines) {
+                                if ([string]::IsNullOrWhiteSpace($l)) { continue }
+                                $cols = $l -split ','
+                                if ($cols.Count -ge 10) {
+                                    $lineMissed += [int]$cols[7]
+                                    $lineCovered += [int]$cols[8]
+                                }
+                            }
+                            $total = $lineMissed + $lineCovered
+                            $lineRate = if ($total -gt 0) { [math]::Round($lineCovered / $total, 4) } else { 0 }
+                            $coverageInfo = [PSCustomObject]@{
+                                Command = 'mvn test jacoco:report'; ExitCode = $exitCode; Enforced = $false
+                                LineRate = $lineRate; BranchRate = 0
+                                Artifact = $jacocoCsv.FullName; Reason = ''
+                            }
+                        } else {
+                            $coverageInfo = [PSCustomObject]@{
+                                Command = 'mvn test jacoco:report'; ExitCode = $exitCode; Enforced = $false
+                                Reason = 'jacoco.csv not produced (jacoco plugin not configured?)'
+                            }
+                        }
+                    } else {
+                        $capture = Invoke-CapturedCommand -FilePath 'mvn' -Arguments @('test')
+                        $exitCode = $capture.ExitCode
+                        $capturedOutput = $capture.Output
+                        $durationSeconds = $capture.DurationSeconds
+                        $commandText = 'mvn test'
+                        $counts = Get-TestCountsFromOutput -Type 'java-maven' -Output $capturedOutput
+                    }
                 } finally { Pop-Location }
             }
             'java-gradle' {
