@@ -1,6 +1,6 @@
 BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '..\Modules\TestRunner.psm1') -Force -DisableNameChecking
-    $script:tmpDir = Join-Path $env:TEMP ("plugin-" + [guid]::NewGuid().ToString('N'))
+    $script:tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("plugin-" + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $script:tmpDir -Force | Out-Null
     # valid plugin
     $valid = Join-Path $script:tmpDir 'valid.psm1'
