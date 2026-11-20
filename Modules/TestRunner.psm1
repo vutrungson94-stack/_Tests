@@ -495,12 +495,41 @@ function Invoke-ProjectTests {
                 }
                 Push-Location $ProjectDir
                 try {
-                    $capture = Invoke-CapturedCommand -FilePath 'go' -Arguments @('test', '-v', './...')
-                    $exitCode = $capture.ExitCode
-                    $capturedOutput = $capture.Output
-                    $durationSeconds = $capture.DurationSeconds
-                    $commandText = 'go test -v ./...'
-                    $counts = Get-TestCountsFromOutput -Type 'go' -Output $capturedOutput
+                    if ($Coverage) {
+                        $covProfile = if ($ReportPath) { Join-Path $ReportPath 'go-coverage.out' } else { Join-Path $ProjectDir 'TestResults/coverage/go-coverage.out' }
+                        $covDir = Split-Path -Parent $covProfile
+                        if (-not (Test-Path -LiteralPath $covDir -PathType Container)) { $null = New-Item -ItemType Directory -Path $covDir -Force }
+                        $capture = Invoke-CapturedCommand -FilePath 'go' -Arguments @('test', '-coverprofile=' + $covProfile, './...')
+                        $exitCode = $capture.ExitCode
+                        $capturedOutput = $capture.Output
+                        $durationSeconds = $capture.DurationSeconds
+                        $commandText = 'go test -coverprofile=... ./...'
+                        $counts = Get-TestCountsFromOutput -Type 'go' -Output $capturedOutput
+                        # Go prints "coverage: 80.0% of statements" per package; take the last.
+                        $lineRate = $null
+                        foreach ($m in [regex]::Matches($capturedOutput, 'coverage:\s*([\d\.]+)%\s+of statements')) {
+                            $lineRate = [double]$m.Groups[1].Value / 100.0
+                        }
+                        if ($null -ne $lineRate) {
+                            $coverageInfo = [PSCustomObject]@{
+                                Command = 'go test -coverprofile'; ExitCode = $exitCode; Enforced = $false
+                                LineRate = [math]::Round($lineRate, 4); BranchRate = 0
+                                Artifact = $covProfile; Reason = ''
+                            }
+                        } elseif (Test-Path -LiteralPath $covProfile -PathType Leaf) {
+                            $coverageInfo = [PSCustomObject]@{
+                                Command = 'go test -coverprofile'; ExitCode = $exitCode; Enforced = $false
+                                LineRate = 0; BranchRate = 0; Artifact = $covProfile; Reason = 'could not parse coverage percentage'
+                            }
+                        }
+                    } else {
+                        $capture = Invoke-CapturedCommand -FilePath 'go' -Arguments @('test', '-v', './...')
+                        $exitCode = $capture.ExitCode
+                        $capturedOutput = $capture.Output
+                        $durationSeconds = $capture.DurationSeconds
+                        $commandText = 'go test -v ./...'
+                        $counts = Get-TestCountsFromOutput -Type 'go' -Output $capturedOutput
+                    }
                 } finally { Pop-Location }
             }
             'rust' {
@@ -511,12 +540,52 @@ function Invoke-ProjectTests {
                 }
                 Push-Location $ProjectDir
                 try {
-                    $capture = Invoke-CapturedCommand -FilePath 'cargo' -Arguments @('test')
-                    $exitCode = $capture.ExitCode
-                    $capturedOutput = $capture.Output
-                    $durationSeconds = $capture.DurationSeconds
-                    $commandText = 'cargo test'
-                    $counts = Get-TestCountsFromOutput -Type 'rust' -Output $capturedOutput
+                    if ($Coverage) {
+                        $tarpaulin = Get-Command cargo-tarpaulin -ErrorAction SilentlyContinue
+                        if ($tarpaulin) {
+                            $covProfile = if ($ReportPath) { Join-Path $ReportPath 'rust-coverage.json' } else { Join-Path $ProjectDir 'TestResults/coverage/rust-coverage.json' }
+                            $covDir = Split-Path -Parent $covProfile
+                            if (-not (Test-Path -LiteralPath $covDir -PathType Container)) { $null = New-Item -ItemType Directory -Path $covDir -Force }
+                            $capture = Invoke-CapturedCommand -FilePath 'cargo' -Arguments @('tarpaulin', '--out', 'Json', '--output-dir', $covDir)
+                            $exitCode = $capture.ExitCode
+                            $capturedOutput = $capture.Output
+                            $durationSeconds = $capture.DurationSeconds
+                            $commandText = 'cargo tarpaulin --out Json'
+                            $counts = Get-TestCountsFromOutput -Type 'rust' -Output $capturedOutput
+                            # tarpaulin writes tarpaulin-report.json
+                            $reportFile = Get-ChildItem -LiteralPath $covDir -Filter 'tarpaulin-report.json' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+                            if ($reportFile) {
+                                try {
+                                    $rd = Get-Content -LiteralPath $reportFile.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+                                    $lineRate = [double]$rd.coverage
+                                    $coverageInfo = [PSCustomObject]@{
+                                        Command = 'cargo tarpaulin'; ExitCode = $exitCode; Enforced = $false
+                                        LineRate = [math]::Round($lineRate, 4); BranchRate = 0
+                                        Artifact = $reportFile.FullName; Reason = ''
+                                    }
+                                } catch {
+                                    $coverageInfo = [PSCustomObject]@{ Command='cargo tarpaulin'; ExitCode=$exitCode; Enforced=$false; Reason='could not parse tarpaulin report' }
+                                }
+                            } else {
+                                $coverageInfo = [PSCustomObject]@{ Command='cargo tarpaulin'; ExitCode=$exitCode; Enforced=$false; Reason='tarpaulin produced no report' }
+                            }
+                        } else {
+                            $capture = Invoke-CapturedCommand -FilePath 'cargo' -Arguments @('test')
+                            $exitCode = $capture.ExitCode
+                            $capturedOutput = $capture.Output
+                            $durationSeconds = $capture.DurationSeconds
+                            $commandText = 'cargo test'
+                            $counts = Get-TestCountsFromOutput -Type 'rust' -Output $capturedOutput
+                            $coverageInfo = [PSCustomObject]@{ Command=''; ExitCode=$null; Enforced=$false; Reason='cargo-tarpaulin not installed' }
+                        }
+                    } else {
+                        $capture = Invoke-CapturedCommand -FilePath 'cargo' -Arguments @('test')
+                        $exitCode = $capture.ExitCode
+                        $capturedOutput = $capture.Output
+                        $durationSeconds = $capture.DurationSeconds
+                        $commandText = 'cargo test'
+                        $counts = Get-TestCountsFromOutput -Type 'rust' -Output $capturedOutput
+                    }
                 } finally { Pop-Location }
             }
             'java-maven' {
