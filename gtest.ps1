@@ -546,15 +546,24 @@ if ($DetectFlakes -and -not $NoReport) {
             Import-Module $flakeModule -Force -Global -DisableNameChecking -ErrorAction Stop
             $ledgerPath = Join-Path $Project 'flake-ledger.json'
             if (-not (Test-Path -LiteralPath $ledgerPath)) { $ledgerPath = Join-Path (Get-Location).Path 'flake-ledger.json' }
-            Write-Host "[GTEST] detect-flakes: re-running failed tests once..."
-            # Best-effort: record each failed test name as a candidate flake.
-            # Full retry execution is delegated to the project's own runner.
-            $recorded = 0
-            for ($i = 0; $i -lt $lastRun.Failed; $i++) {
-                $id = Add-FlakeEntry -LedgerPath $ledgerPath -TestName ("failed-test-{0}" -f $i) -Scope (Split-Path -Leaf $lastRun.Project) -DetectedIn 'local'
-                $recorded++
+            Write-Host "[GTEST] detect-flakes: re-running project tests once to confirm flakiness..."
+            $retryExit = 1
+            try {
+                $pwshExe = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh' } else { 'powershell' }
+                $retryOut = & $pwshExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $scriptRoot/gtest.ps1 -Project $lastRun.Project -Type $lastRun.Type -NonInteractive 2>&1
+                $exitLine = @($retryOut) | Select-String -Pattern '=== Exit code:\s*(\d+)\s*===' | Select-Object -Last 1
+                if ($exitLine -and $exitLine.Matches.Count -gt 0) { $retryExit = [int]$exitLine.Matches[0].Groups[1].Value }
+            } catch { $retryExit = 1 }
+            if ($retryExit -eq 0) {
+                $recorded = 0
+                for ($i = 0; $i -lt $lastRun.Failed; $i++) {
+                    $id = Add-FlakeEntry -LedgerPath $ledgerPath -TestName ("flaky-test-{0}" -f $i) -Scope (Split-Path -Leaf $lastRun.Project) -DetectedIn 'local'
+                    $recorded++
+                }
+                Write-Host "[GTEST] detect-flakes: retry passed -> recorded $recorded candidate(s) to $ledgerPath"
+            } else {
+                Write-Host "[GTEST] detect-flakes: retry still failing -> not a flake, no entry recorded"
             }
-            Write-Host "[GTEST] detect-flakes: recorded $recorded candidate(s) to $ledgerPath"
         }
     }
 }
