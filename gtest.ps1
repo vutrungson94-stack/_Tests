@@ -31,6 +31,7 @@ param(
     [switch]$SupplyChain,
     [switch]$Mutation,
     [switch]$DetectFlakes,
+    [switch]$Ratchet,
     [switch]$All,
     [switch]$List,
     [switch]$Doctor,
@@ -568,5 +569,18 @@ if ($DetectFlakes -and -not $NoReport) {
             }
         }
     }
+}
+if ($Ratchet) {
+    Write-Host "[GTEST] ratchet: scanning for raise candidates..."
+    $procModule = Join-Path $scriptRoot 'Helpers/ProcessMetrics.psm1'
+    if (Test-Path -LiteralPath $procModule) {
+        Import-Module $procModule -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
+        $procCandidates = @(Find-ProcessRatchetCandidates -ToolRoot $Project)
+        if ($procCandidates.Count -gt 0) {
+            Write-Host "[process-metrics] candidates:"
+            foreach ($c in $procCandidates) { Write-Host ("  {0}: {1} -> {2}" -f $c.Class, $c.Floor, $c.SuggestedFloor) }
+        } else { Write-Host "[process-metrics] no candidates" }
+    }
+    Write-Host "[GTEST] ratchet: done (advisory; raise floors only when measured findings have shrunk)"
 }
 exit $exitCode
