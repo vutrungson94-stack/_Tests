@@ -571,7 +571,17 @@ function Invoke-ProjectTests {
                         # CI job that called this runner passed unconditionally.
                         # The real verdict now comes from Pester itself.
                         $pesterStarted = Get-Date
-                        $result = Invoke-Pester -Path $tests.FullName -Output Minimal -PassThru
+                        if ($Coverage) {
+                            $covFiles = @(Get-ChildItem -Path $ProjectDir -Recurse -File -Include '*.ps1','*.psm1' -ErrorAction SilentlyContinue |
+                                Where-Object { $_.FullName -notmatch $script:SkipRe -and $_.Name -notmatch '\.Tests\.ps1$' })
+                            if ($covFiles.Count -gt 0) {
+                                $result = Invoke-Pester -Path $tests.FullName -Output Minimal -PassThru -CodeCoverage $covFiles.FullName
+                            } else {
+                                $result = Invoke-Pester -Path $tests.FullName -Output Minimal -PassThru
+                            }
+                        } else {
+                            $result = Invoke-Pester -Path $tests.FullName -Output Minimal -PassThru
+                        }
                         $durationSeconds = [math]::Round(((Get-Date) - $pesterStarted).TotalSeconds, 3)
                         $commandText = 'Invoke-Pester'
                         $exitCode = 0
@@ -588,8 +598,25 @@ function Invoke-ProjectTests {
                             foreach ($t in @($result.Tests)) { $ctx.RecordResult($t.Result -eq 'Passed', $t.Name) }
                             $ctx.SkippedCount = $result.SkippedCount
                         }
+                        if ($Coverage) {
+                            if ($result.CodeCoverage) {
+                                $cc = $result.CodeCoverage
+                                $analyzed = [int]$cc.NumberOfCommandsAnalyzed
+                                $executed = [int]$cc.NumberOfCommandsExecuted
+                                $lineRate = if ($analyzed -gt 0) { [math]::Round($executed / $analyzed, 4) } else { 0 }
+                                $coverageInfo = [PSCustomObject]@{
+                                    Command = 'Invoke-Pester -CodeCoverage'; ExitCode = $exitCode; Enforced = $false
+                                    LineRate = $lineRate; BranchRate = 0
+                                    Artifact = ''; Reason = ''
+                                }
+                            } else {
+                                $coverageInfo = [PSCustomObject]@{
+                                    Command = ''; ExitCode = $null; Enforced = $false
+                                    Reason = 'Pester code coverage produced no data'
+                                }
+                            }
+                        }
                         if ($result.FailedCount -gt 0) {
-                            Write-Host ("FAILED: " + $result.FailedCount + " of " + $result.TotalCount + " test(s) failed") -ForegroundColor Red
                             foreach ($f in @($result.Failed)) { Write-Host ("  - " + $f.ExpandedPath) -ForegroundColor Red }
                         }
                     } else {
