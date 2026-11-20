@@ -140,6 +140,26 @@ function Test-ToolReady {
     return $false
 }
 
+function Get-CoverageFloor {
+    <#
+    .SYNOPSIS
+        Reads the project-owned coverage floor (coverage-baseline.json).
+    .DESCRIPTION
+        A project may commit `coverage-baseline.json` with `minLineRate`
+        (0..1). Without one the run records coverage but does not enforce a
+        target - an invented target is an aspiration, not a gate.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$ProjectRoot)
+    $p = Join-Path $ProjectRoot 'coverage-baseline.json'
+    if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return $null }
+    try {
+        $j = Get-Content -LiteralPath $p -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($null -ne $j.minLineRate) { return [double]$j.minLineRate }
+    } catch { }
+    return $null
+}
+
 function Invoke-ProjectTests {
     [CmdletBinding()]
     param(
@@ -676,6 +696,18 @@ function Invoke-ProjectTests {
             $coverageInfo = [PSCustomObject]@{
                 Command = ''; ExitCode = $null; Enforced = $false
                 Reason = "coverage adapter not implemented for type '$Type'"
+            }
+        }
+        # Coverage floor: enforce only when the project commits its own
+        # coverage-baseline.json. Never invent a target.
+        if ($Coverage -and $null -ne $coverageInfo -and $coverageInfo.PSObject.Properties['LineRate'] -and $null -ne $coverageInfo.LineRate) {
+            $floor = Get-CoverageFloor -ProjectRoot $ProjectDir
+            if ($null -ne $floor) {
+                $coverageInfo.Enforced = $true
+                if ([double]$coverageInfo.LineRate -lt [double]$floor) {
+                    Write-Host ("FAILED: coverage {0:P1} below floor {1:P1}" -f [double]$coverageInfo.LineRate, [double]$floor) -ForegroundColor Red
+                    $exitCode = 1
+                }
             }
         }
         $runResult = New-TestRunResult -Project $ProjectDir -Type $Type -Command $commandText `
