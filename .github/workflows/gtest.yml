@@ -26,8 +26,15 @@ permissions:
 
 jobs:
   gates:
-    name: Self-test gates (parse / config / imports / locales / validation / suite)
-    runs-on: ubuntu-24.04
+    # Run the self-test on BOTH platforms: a Windows-only path separator (the
+    # '\\Tests\\' class of bug) is green on windows and red on ubuntu, so a
+    # single-OS gate lets a wrong fix pass review. Both must be green.
+    name: Self-test gates (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       # The harness is checked out BESIDE nothing: it is a standalone tool.
       - name: Checkout this repository
@@ -112,6 +119,45 @@ jobs:
           retention-days: 3
           compression-level: 9
           if-no-files-found: ignore
+
+  separator-guard:
+    # Guard against the exact wrong fix this repo has seen: a path test that
+    # hardcodes a Windows separator ('\\Tests\\', '\\.git\\') instead of the
+    # cross-platform class '[\\/]'. Such a line is green on Windows and red on
+    # Ubuntu, which is how the hygiene gate silently diverged between the two
+    # platforms. The scanners in Helpers/ and Modules/ must use [\\/].
+    name: Cross-platform separator guard
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          path: _Tests
+
+      - name: Reject Windows-only path-separator patterns
+        shell: pwsh
+        run: |
+          Set-Location _Tests
+          $bad = @()
+          $files = @(Get-ChildItem -Path Helpers, Modules -Recurse -File -Include *.ps1, *.psm1 -ErrorAction SilentlyContinue)
+          foreach ($f in $files) {
+            $i = 0
+            foreach ($line in @(Get-Content -LiteralPath $f.FullName)) {
+              $i++
+              # A literal separator pair inside a single-quoted match pattern,
+              # without the [\\/] character class, is the anti-pattern.
+              if ($line -match "-match\s+'" -and $line -match '\\\\' -and $line -notmatch '\[\\\\/\]') {
+                $bad += ("{0}:{1}: {2}" -f $f.Name, $i, $line.Trim())
+              }
+            }
+          }
+          if ($bad.Count -gt 0) {
+            Write-Host "Windows-only path separator patterns found (use [\\/] instead):" -ForegroundColor Red
+            $bad | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
+            exit 1
+          }
+          Write-Host "OK: no Windows-only path-separator patterns in Helpers/ or Modules/"
 
   sbom:
     name: SBOM + provenance (CycloneDX)

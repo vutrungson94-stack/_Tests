@@ -35,7 +35,7 @@ $files = @(Get-ChildItem -LiteralPath $ToolRoot -Recurse -File -Force -ErrorActi
     # Class 2: duplicateFunctions - function names defined in more than one file.
     $defs = @{}
     foreach ($f in $files) {
-        if ($f.FullName -match '\\Tests\\') { continue }
+        if ($f.FullName -match '[\\/]Tests[\\/]') { continue }
         $raw = Get-Content -LiteralPath $f.FullName -Raw -ErrorAction SilentlyContinue
         if (-not $raw) { continue }
         foreach ($mm in [regex]::Matches($raw, '(?m)^\s*function\s+([A-Za-z][A-Za-z0-9_-]*)')) {
@@ -57,7 +57,7 @@ $files = @(Get-ChildItem -LiteralPath $ToolRoot -Recurse -File -Force -ErrorActi
     $hardFiles = @()
     foreach ($f in $files) {
         if ($f.Name -eq 'ProcessMetrics.psm1') { continue }
-        if ($f.FullName -match '\\Tests\\') { continue }
+        if ($f.FullName -match '[\\/]Tests[\\/]') { continue }
         if ($f.Name -eq 'process-baseline.json') { continue }
         $raw = Get-Content -LiteralPath $f.FullName -Raw -ErrorAction SilentlyContinue
         if ($raw -and ($raw -match "Join-Path[^`r`n]*\\\\[^`r`n]*'")) { $hardFiles += $f.Name }
