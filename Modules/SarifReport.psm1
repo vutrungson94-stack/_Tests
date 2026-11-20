@@ -79,4 +79,31 @@ function New-SarifLog {
     return $sarif
 }
 
-Export-ModuleMember -Function @('New-SarifLog')
+function Convert-HygieneMetricsToFindings {
+    <#
+    .SYNOPSIS
+        Convert process/script hygiene metrics into SARIF findings.
+    .DESCRIPTION
+        Each offender becomes a result with rule id '<Class>' and level
+        'warning'. No finding is invented: classes at parity produce none.
+    #>
+    param(
+        [Parameter(Mandatory)]$Metrics,
+        [string]$RulePrefix = 'hygiene'
+    )
+    $findings = [System.Collections.Generic.List[object]]::new()
+    foreach ($c in @($Metrics.Classes)) {
+        foreach ($o in @($c.Offenders)) {
+            $findings.Add([PSCustomObject]@{
+                RuleId  = "$RulePrefix.$($c.Class)"
+                Level   = 'warning'
+                Message = "$($c.Class): $o"
+                File    = ''
+                Line    = 0
+            })
+        }
+    }
+    return @($findings)
+}
+
+Export-ModuleMember -Function @('New-SarifLog', 'Convert-HygieneMetricsToFindings')
