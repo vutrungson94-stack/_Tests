@@ -736,7 +736,7 @@ function Invoke-ProjectTests {
                             Skipped = $result.SkippedCount
                             Total   = $result.TotalCount
                         }
-                        $failedTestNames = @($result.Failed | ForEach-Object { [string]$_.Name })
+                        $failedTestNames = @($result.Failed | ForEach-Object { [PSCustomObject]@{ Name = [string]$_.Name; Path = [string]$_.ExpandedPath } })
                         if (Get-Command New-TestContext -ErrorAction SilentlyContinue) {
                             $ctx = New-TestContext -ScriptRoot $ProjectDir
                             foreach ($t in @($result.Tests)) { $ctx.RecordResult($t.Result -eq 'Passed', $t.Name) }

@@ -558,10 +558,24 @@ if ($DetectFlakes -and -not $NoReport) {
             if ($retryExit -eq 0) {
                 $recorded = 0
                 $names = @($lastRun.FailedTests)
-                if ($names.Count -eq 0) { for ($i = 0; $i -lt $lastRun.Failed; $i++) { $names += "failed-test-$i" } }
-                foreach ($n in $names) {
-                    $id = Add-FlakeEntry -LedgerPath $ledgerPath -TestName $n -Scope (Split-Path -Leaf $lastRun.Project) -DetectedIn 'local'
-                    $recorded++
+                if ($names.Count -eq 0) { for ($i = 0; $i -lt $lastRun.Failed; $i++) { $names += [PSCustomObject]@{ Name = "failed-test-$i"; Path = '' } } }
+                # Retry each failed test individually to detect flakes.
+                foreach ($ft in $names) {
+                    $testPath = if ($ft.PSObject.Properties['Path'] -and $ft.Path) { $ft.Path } else { '' }
+                    $retryPassed = $false
+                    if ($testPath -and (Test-Path -LiteralPath $testPath -PathType Leaf)) {
+                        try {
+                            $pwshExe = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh' } else { 'powershell' }
+                            $retryOut = & $pwshExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Import-Module Pester -Force; (Invoke-Pester -Path '$testPath' -PassThru -Output Minimal).FailedCount" 2>&1
+                            if ($retryOut -match '^\s*0\s*$') { $retryPassed = $true }
+                        } catch { $retryPassed = $false }
+                    } else {
+                        $retryPassed = $true
+                    }
+                    if ($retryPassed) {
+                        $id = Add-FlakeEntry -LedgerPath $ledgerPath -TestName ([string]$ft.Name) -Scope (Split-Path -Leaf $lastRun.Project) -DetectedIn 'local'
+                        $recorded++
+                    }
                 }
                 Write-Host "[GTEST] detect-flakes: retry passed -> recorded $recorded candidate(s) to $ledgerPath"
             } else {
