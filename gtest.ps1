@@ -556,8 +556,10 @@ if ($DetectFlakes -and -not $NoReport) {
             } catch { $retryExit = 1 }
             if ($retryExit -eq 0) {
                 $recorded = 0
-                for ($i = 0; $i -lt $lastRun.Failed; $i++) {
-                    $id = Add-FlakeEntry -LedgerPath $ledgerPath -TestName ("flaky-test-{0}" -f $i) -Scope (Split-Path -Leaf $lastRun.Project) -DetectedIn 'local'
+                $names = @($lastRun.FailedTests)
+                if ($names.Count -eq 0) { for ($i = 0; $i -lt $lastRun.Failed; $i++) { $names += "failed-test-$i" } }
+                foreach ($n in $names) {
+                    $id = Add-FlakeEntry -LedgerPath $ledgerPath -TestName $n -Scope (Split-Path -Leaf $lastRun.Project) -DetectedIn 'local'
                     $recorded++
                 }
                 Write-Host "[GTEST] detect-flakes: retry passed -> recorded $recorded candidate(s) to $ledgerPath"

@@ -736,6 +736,7 @@ function Invoke-ProjectTests {
                             Skipped = $result.SkippedCount
                             Total   = $result.TotalCount
                         }
+                        $failedTestNames = @($result.Failed | ForEach-Object { [string]$_.Name })
                         if (Get-Command New-TestContext -ErrorAction SilentlyContinue) {
                             $ctx = New-TestContext -ScriptRoot $ProjectDir
                             foreach ($t in @($result.Tests)) { $ctx.RecordResult($t.Result -eq 'Passed', $t.Name) }
@@ -853,7 +854,7 @@ function Invoke-ProjectTests {
         }
         $runResult = New-TestRunResult -Project $ProjectDir -Type $Type -Command $commandText `
             -ExitCode $exitCode -Output $capturedOutput -DurationSeconds $durationSeconds `
-            -SkipReason $skipReason -Counts $counts -Coverage $coverageInfo -StartedAt $startedAt
+            -SkipReason $skipReason -Counts $counts -Coverage $coverageInfo -FailedTests $failedTestNames -StartedAt $startedAt
 
         if (Get-Command Get-SkipBudget -ErrorAction SilentlyContinue) {
             $skipBudget = Get-SkipBudget -ProjectRoot $ProjectDir

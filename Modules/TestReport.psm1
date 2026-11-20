@@ -26,6 +26,7 @@ function New-TestRunResult {
         [string]$SkipReason = '',
         $Counts = $null,
         $Coverage = $null,
+        [string[]]$FailedTests = @(),
         [datetime]$StartedAt = (Get-Date)
     )
 
@@ -52,6 +53,7 @@ function New-TestRunResult {
         Skipped         = $skipped
         Total           = $total
         CountsParsed    = $parsed
+        FailedTests     = @($FailedTests)
         SkipReason      = $SkipReason
         Output          = $Output
         Coverage        = $Coverage
