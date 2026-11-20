@@ -539,11 +539,20 @@ if ($Sarif) {
         Write-Host "[GTEST] sarif: $sarifPath"
     }
 }
-# Auto-mutation: if the project committed a mutation-baseline.json, run the
-# mutation tool even without -Mutation (the project opted in).
-if (-not $Mutation -and $Project -and (Test-Path -LiteralPath (Join-Path $Project 'mutation-baseline.json'))) {
-    $Mutation = $true
-    Write-Host "[GTEST] mutation: auto-enabled (mutation-baseline.json present)"
+# Auto-mutation: run when the project opted in via mutation-baseline.json OR
+# has a mutation tool config (stryker-config.json, .stryker-config.json,
+# mutmut config). The project committed the config; running is not invented.
+if (-not $Mutation -and $Project) {
+    $hasBaseline = Test-Path -LiteralPath (Join-Path $Project 'mutation-baseline.json')
+    $hasConfig = (Test-Path -LiteralPath (Join-Path $Project 'stryker-config.json')) -or
+                 (Test-Path -LiteralPath (Join-Path $Project 'stryker-config.jsonc')) -or
+                 (Test-Path -LiteralPath (Join-Path $Project '.stryker-config.json')) -or
+                 ((Test-Path -LiteralPath (Join-Path $Project 'pyproject.toml')) -and
+                  (Select-String -Path (Join-Path $Project 'pyproject.toml') -Pattern 'mutmut' -Quiet -ErrorAction SilentlyContinue))
+    if ($hasBaseline -or $hasConfig) {
+        $Mutation = $true
+        Write-Host "[GTEST] mutation: auto-enabled (config/baseline present)"
+    }
 }
 if ($DetectFlakes -and -not $NoReport) {
     $lastRun = Get-LastTestRunResult

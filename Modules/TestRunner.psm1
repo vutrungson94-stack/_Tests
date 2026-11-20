@@ -553,7 +553,7 @@ function Invoke-ProjectTests {
                             $covProfile = if ($ReportPath) { Join-Path $ReportPath 'rust-coverage.json' } else { Join-Path $ProjectDir 'TestResults/coverage/rust-coverage.json' }
                             $covDir = Split-Path -Parent $covProfile
                             if (-not (Test-Path -LiteralPath $covDir -PathType Container)) { $null = New-Item -ItemType Directory -Path $covDir -Force }
-                            $capture = Invoke-CapturedCommand -FilePath 'cargo' -Arguments @('tarpaulin', '--out', 'Json', '--output-dir', $covDir)
+                            $capture = Invoke-CapturedCommand -FilePath 'cargo' -Arguments @('tarpaulin', '--branch', '--out', 'Json', '--output-dir', $covDir)
                             $exitCode = $capture.ExitCode
                             $capturedOutput = $capture.Output
                             $durationSeconds = $capture.DurationSeconds
