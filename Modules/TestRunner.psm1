@@ -119,6 +119,13 @@ function Get-ProjectTestType {
     if (Test-HasToolchainMarker -Root $ProjectDir -Name '*.vbp', '*.cls', '*.bas') { return 'vb6' }
     if (Test-Path (Join-Path $ProjectDir '*.ps1')) { return 'powershell' }
     if (Test-HasToolchainMarker -Root $ProjectDir -Name '*.ps1', '*.psm1') { return 'powershell' }
+    # Plugin hook: allow custom adapters to claim a project type.
+    foreach ($cmd in @(Get-Command -Name 'Get-CustomProjectType' -ErrorAction SilentlyContinue)) {
+        try {
+            $t = & $cmd -ProjectDir $ProjectDir
+            if ($t) { return [string]$t }
+        } catch { }
+    }
     return 'unknown'
 }
 
@@ -782,6 +789,24 @@ function Invoke-ProjectTests {
                 }
             }
             default {
+                # Plugin hook: a loaded plugin may implement the type.
+                $pluginCmd = Get-Command -Name 'Invoke-PluginProjectTests' -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($pluginCmd) {
+                    try {
+                        $pluginResult = & $pluginCmd -ProjectDir $ProjectDir -Type $Type -Coverage:$Coverage
+                        if ($null -ne $pluginResult) {
+                            $exitCode = $pluginResult.ExitCode
+                            $capturedOutput = $pluginResult.Output
+                            $counts = $pluginResult.Counts
+                            $coverageInfo = $pluginResult.Coverage
+                            $commandText = $pluginResult.Command
+                            break
+                        }
+                    } catch {
+                        Write-Host "Plugin execution failed: $($_.Exception.Message)" -ForegroundColor Red
+                        $exitCode = 1; break
+                    }
+                }
                 Write-Host "SKIP: unrecognized or source-less project at $ProjectDir (no buildable sources; a vendor application, compiled artifact-only folder, or not a project)."
                 $skipReason = 'unrecognized or source-less project'
                 $exitCode = 0
