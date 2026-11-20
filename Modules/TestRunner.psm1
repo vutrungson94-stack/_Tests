@@ -950,6 +950,8 @@ function Test-PluginManifest {
                 $j = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
                 if ([string]::IsNullOrWhiteSpace($j.name)) { return $false }
                 if ($null -eq $j.version) { return $false }
+                # semver: major.minor.patch (optional pre-release/build)
+                if ([string]$j.version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$') { return $false }
             } catch { return $false }
         }
         $psm1 = Get-ChildItem -LiteralPath $Path -Filter '*.psm1' -File -ErrorAction SilentlyContinue | Select-Object -First 1
