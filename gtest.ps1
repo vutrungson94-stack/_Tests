@@ -545,6 +545,7 @@ if (-not $Mutation -and $Project -and (Test-Path -LiteralPath (Join-Path $Projec
     $Mutation = $true
     Write-Host "[GTEST] mutation: auto-enabled (mutation-baseline.json present)"
 }
+if ($DetectFlakes -and -not $NoReport) {
     $lastRun = Get-LastTestRunResult
     if ($null -ne $lastRun -and $lastRun.Failed -gt 0) {
         $flakeModule = Join-Path $scriptRoot 'Modules/FlakeRecorder.psm1'
