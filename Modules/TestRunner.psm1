@@ -932,4 +932,32 @@ function Test-GTestPlugin {
     } catch { return $false }
 }
 
-Export-ModuleMember -Function @('Get-ProjectTestType', 'Invoke-ProjectTests', 'Start-GTest', 'Test-ToolReady', 'Get-LastTestRunResult', 'Test-GTestPlugin')
+function Test-PluginManifest {
+    <#
+    .SYNOPSIS
+        Validate a plugin directory's manifest (plugin.json) if present.
+    .DESCRIPTION
+        A plugin directory may contain plugin.json with name/version. If absent,
+        the module file alone is validated via Test-GTestPlugin. Returns $true
+        when valid (manifest optional but validated when present).
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Path)
+    if (Test-Path -LiteralPath $Path -PathType Container) {
+        $manifest = Join-Path $Path 'plugin.json'
+        if (Test-Path -LiteralPath $manifest -PathType Leaf) {
+            try {
+                $j = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
+                if ([string]::IsNullOrWhiteSpace($j.name)) { return $false }
+                if ($null -eq $j.version) { return $false }
+            } catch { return $false }
+        }
+        $psm1 = Get-ChildItem -LiteralPath $Path -Filter '*.psm1' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($psm1) { return (Test-GTestPlugin -Path $psm1.FullName) }
+        return $true
+    }
+    if (Test-Path -LiteralPath $Path -PathType Leaf) { return (Test-GTestPlugin -Path $Path) }
+    return $false
+}
+
+Export-ModuleMember -Function @('Get-ProjectTestType', 'Invoke-ProjectTests', 'Start-GTest', 'Test-ToolReady', 'Get-LastTestRunResult', 'Test-GTestPlugin', 'Test-PluginManifest')
