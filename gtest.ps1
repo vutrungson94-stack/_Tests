@@ -48,10 +48,18 @@ param(
 Set-StrictMode -Version 1.0
 $scriptRoot = $PSScriptRoot
 
-# Plugin loader: auto-import custom adapter modules from Modules/Plugins/.
-$pluginDir = Join-Path $scriptRoot 'Modules/Plugins'
-if (Test-Path -LiteralPath $pluginDir -PathType Container) {
-    foreach ($plugin in @(Get-ChildItem -LiteralPath $pluginDir -File -Filter '*.psm1' -ErrorAction SilentlyContinue)) {
+# Plugin loader: auto-import custom adapter modules from Modules/Plugins/ and
+# from the project's own plugins/ folder (if any).
+$pluginDirs = @((Join-Path $scriptRoot 'Modules/Plugins'))
+if ($Project) {
+    $projPlugins = Join-Path $Project 'plugins'
+    if (Test-Path -LiteralPath $projPlugins -PathType Container) { $pluginDirs += $projPlugins }
+    $projPlugins2 = Join-Path $Project 'gtest-plugins'
+    if (Test-Path -LiteralPath $projPlugins2 -PathType Container) { $pluginDirs += $projPlugins2 }
+}
+foreach ($pd in $pluginDirs) {
+    if (-not (Test-Path -LiteralPath $pd -PathType Container)) { continue }
+    foreach ($plugin in @(Get-ChildItem -LiteralPath $pd -File -Filter '*.psm1' -ErrorAction SilentlyContinue)) {
         try { Import-Module $plugin.FullName -Force -Global -DisableNameChecking -ErrorAction Stop; Write-Host "[GTEST] plugin loaded: $($plugin.Name)" } catch { Write-Host "[GTEST] plugin failed: $($plugin.Name): $($_.Exception.Message)" -ForegroundColor Yellow }
     }
 }
