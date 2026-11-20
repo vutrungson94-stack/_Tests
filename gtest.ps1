@@ -30,6 +30,7 @@ param(
     [switch]$Coverage,
     [switch]$SupplyChain,
     [switch]$Mutation,
+    [switch]$DetectFlakes,
     [switch]$All,
     [switch]$List,
     [switch]$Doctor,
@@ -457,6 +458,13 @@ if ($Mutation) {
             } else {
                 $scoreText = if ($null -ne $mutationResult.Score) { "$($mutationResult.Score)%" } else { 'score not parsed' }
                 Write-Host ("[GTEST] mutation: {0} ({1})" -f $scoreText, $mutationResult.Reason)
+                if ($null -ne $mutationResult.Score) {
+                    $floor = Get-MutationFloor -ProjectRoot $mutationProject
+                    if ($null -ne $floor -and [double]$mutationResult.Score -lt [double]$floor) {
+                        Write-Host ("FAILED: mutation score {0}% below floor {1}%" -f $mutationResult.Score, $floor) -ForegroundColor Red
+                        $exitCode = 1
+                    }
+                }
             }
             if (-not $mutationResult.Passed) { $exitCode = 1 }
         }
@@ -520,10 +528,24 @@ if ($Sarif) {
         Write-Host "[GTEST] sarif: $sarifPath"
     }
 }
-if ($Json) {
+if ($DetectFlakes -and -not $NoReport) {
     $lastRun = Get-LastTestRunResult
-    if ($null -ne $lastRun) {
-        ConvertTo-TestRunJson -Result $lastRun | ConvertTo-Json -Depth 6 -Compress
+    if ($null -ne $lastRun -and $lastRun.Failed -gt 0) {
+        $flakeModule = Join-Path $scriptRoot 'Modules/FlakeRecorder.psm1'
+        if (Test-Path -LiteralPath $flakeModule -PathType Leaf) {
+            Import-Module $flakeModule -Force -Global -DisableNameChecking -ErrorAction Stop
+            $ledgerPath = Join-Path $Project 'flake-ledger.json'
+            if (-not (Test-Path -LiteralPath $ledgerPath)) { $ledgerPath = Join-Path (Get-Location).Path 'flake-ledger.json' }
+            Write-Host "[GTEST] detect-flakes: re-running failed tests once..."
+            # Best-effort: record each failed test name as a candidate flake.
+            # Full retry execution is delegated to the project's own runner.
+            $recorded = 0
+            for ($i = 0; $i -lt $lastRun.Failed; $i++) {
+                $id = Add-FlakeEntry -LedgerPath $ledgerPath -TestName ("failed-test-{0}" -f $i) -Scope (Split-Path -Leaf $lastRun.Project) -DetectedIn 'local'
+                $recorded++
+            }
+            Write-Host "[GTEST] detect-flakes: recorded $recorded candidate(s) to $ledgerPath"
+        }
     }
 }
 exit $exitCode

@@ -133,4 +133,20 @@ function Invoke-TargetMutationCheck {
     }
 }
 
-Export-ModuleMember -Function @('Get-MutationToolStatus', 'Invoke-TargetMutationCheck')
+function Get-MutationFloor {
+    <#
+    .SYNOPSIS
+        Read the project-owned mutation floor (mutation-baseline.json).
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$ProjectRoot)
+    $p = Join-Path $ProjectRoot 'mutation-baseline.json'
+    if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return $null }
+    try {
+        $j = Get-Content -LiteralPath $p -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($null -ne $j.minScore) { return [double]$j.minScore }
+    } catch { }
+    return $null
+}
+
+Export-ModuleMember -Function @('Get-MutationToolStatus', 'Invoke-TargetMutationCheck', 'Get-MutationFloor')
