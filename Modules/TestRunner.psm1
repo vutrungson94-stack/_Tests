@@ -607,20 +607,24 @@ function Invoke-ProjectTests {
                         if ($jacocoCsv) {
                             # jacoco.csv columns: GROUP,PACKAGE,CLASS,INSTRUCTION_MISSED,INSTRUCTION_COVERED,BRANCH_MISSED,BRANCH_COVERED,LINE_MISSED,LINE_COVERED,COMPLEXITY_MISSED,COMPLEXITY_COVERED,METHOD_MISSED,METHOD_COVERED
                             $lines = @(Get-Content -LiteralPath $jacocoCsv.FullName | Select-Object -Skip 1)
-                            $lineMissed = 0; $lineCovered = 0
+                            $lineMissed = 0; $lineCovered = 0; $branchMissed = 0; $branchCovered = 0
                             foreach ($l in $lines) {
                                 if ([string]::IsNullOrWhiteSpace($l)) { continue }
                                 $cols = $l -split ','
                                 if ($cols.Count -ge 10) {
                                     $lineMissed += [int]$cols[7]
                                     $lineCovered += [int]$cols[8]
+                                    $branchMissed += [int]$cols[5]
+                                    $branchCovered += [int]$cols[6]
                                 }
                             }
                             $total = $lineMissed + $lineCovered
                             $lineRate = if ($total -gt 0) { [math]::Round($lineCovered / $total, 4) } else { 0 }
+                            $branchTotal = $branchMissed + $branchCovered
+                            $branchRate = if ($branchTotal -gt 0) { [math]::Round($branchCovered / $branchTotal, 4) } else { 0 }
                             $coverageInfo = [PSCustomObject]@{
                                 Command = 'mvn test jacoco:report'; ExitCode = $exitCode; Enforced = $false
-                                LineRate = $lineRate; BranchRate = 0
+                                LineRate = $lineRate; BranchRate = $branchRate
                                 Artifact = $jacocoCsv.FullName; Reason = ''
                             }
                         } else {
