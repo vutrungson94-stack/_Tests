@@ -48,10 +48,12 @@ param(
 Set-StrictMode -Version 1.0
 $scriptRoot = $PSScriptRoot
 
-# Locale support (i18n) - load the Locale module if present.
-$localeModulePath = Join-Path $scriptRoot 'Modules/Locale.psm1'
-if (Test-Path -LiteralPath $localeModulePath) {
-    Import-Module $localeModulePath -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
+# Plugin loader: auto-import custom adapter modules from Modules/Plugins/.
+$pluginDir = Join-Path $scriptRoot 'Modules/Plugins'
+if (Test-Path -LiteralPath $pluginDir -PathType Container) {
+    foreach ($plugin in @(Get-ChildItem -LiteralPath $pluginDir -File -Filter '*.psm1' -ErrorAction SilentlyContinue)) {
+        try { Import-Module $plugin.FullName -Force -Global -DisableNameChecking -ErrorAction Stop; Write-Host "[GTEST] plugin loaded: $($plugin.Name)" } catch { Write-Host "[GTEST] plugin failed: $($plugin.Name): $($_.Exception.Message)" -ForegroundColor Yellow }
+    }
 }
 
 # Clear artifacts from a previous test run so stale outputs never leak into
