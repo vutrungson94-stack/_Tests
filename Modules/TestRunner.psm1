@@ -565,9 +565,17 @@ function Invoke-ProjectTests {
                                 try {
                                     $rd = Get-Content -LiteralPath $reportFile.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
                                     $lineRate = [double]$rd.coverage
+                                    $branchRate = 0.0
+                                    # tarpaulin JSON may carry branch counts per file.
+                                    $bMissed = 0; $bCovered = 0
+                                    foreach ($f in @($rd.files)) {
+                                        if ($f.PSObject.Properties['covered_branches']) { $bCovered += [int]$f.covered_branches }
+                                        if ($f.PSObject.Properties['total_branches']) { $bMissed += ([int]$f.total_branches - [int]$f.covered_branches) }
+                                    }
+                                    if (($bMissed + $bCovered) -gt 0) { $branchRate = [math]::Round($bCovered / ($bMissed + $bCovered), 4) }
                                     $coverageInfo = [PSCustomObject]@{
                                         Command = 'cargo tarpaulin'; ExitCode = $exitCode; Enforced = $false
-                                        LineRate = [math]::Round($lineRate, 4); BranchRate = 0
+                                        LineRate = [math]::Round($lineRate, 4); BranchRate = $branchRate
                                         Artifact = $reportFile.FullName; Reason = ''
                                     }
                                 } catch {
@@ -902,4 +910,25 @@ function Start-GTest {
     return $exitCode
 }
 
-Export-ModuleMember -Function @('Get-ProjectTestType', 'Invoke-ProjectTests', 'Start-GTest', 'Test-ToolReady', 'Get-LastTestRunResult')
+function Test-GTestPlugin {
+    <#
+    .SYNOPSIS
+        Validate that a plugin module follows the gtest plugin contract.
+    .DESCRIPTION
+        A valid plugin may export any subset of: Get-CustomProjectType,
+        Invoke-PluginProjectTests. At least one must be present. Returns
+        $true when valid.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+    try {
+        $mod = Import-Module $Path -Force -PassThru -ErrorAction Stop
+        $exports = @($mod.ExportedCommands.Keys)
+        $valid = ($exports -contains 'Get-CustomProjectType') -or ($exports -contains 'Invoke-PluginProjectTests')
+        Remove-Module $mod -ErrorAction SilentlyContinue
+        return $valid
+    } catch { return $false }
+}
+
+Export-ModuleMember -Function @('Get-ProjectTestType', 'Invoke-ProjectTests', 'Start-GTest', 'Test-ToolReady', 'Get-LastTestRunResult', 'Test-GTestPlugin')
