@@ -539,7 +539,12 @@ if ($Sarif) {
         Write-Host "[GTEST] sarif: $sarifPath"
     }
 }
-if ($DetectFlakes -and -not $NoReport) {
+# Auto-mutation: if the project committed a mutation-baseline.json, run the
+# mutation tool even without -Mutation (the project opted in).
+if (-not $Mutation -and $Project -and (Test-Path -LiteralPath (Join-Path $Project 'mutation-baseline.json'))) {
+    $Mutation = $true
+    Write-Host "[GTEST] mutation: auto-enabled (mutation-baseline.json present)"
+}
     $lastRun = Get-LastTestRunResult
     if ($null -ne $lastRun -and $lastRun.Failed -gt 0) {
         $flakeModule = Join-Path $scriptRoot 'Modules/FlakeRecorder.psm1'
