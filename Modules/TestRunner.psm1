@@ -446,6 +446,7 @@ function Invoke-ProjectTests {
                         $pytestArgs = @('-m', 'pytest')
                         if ($pytestCovReady) {
                             $pytestArgs += '--cov'
+                            $pytestArgs += '--cov-branch'
                             $pytestArgs += "--cov-report=xml:$coverageXml"
                         }
                         $capture = Invoke-CapturedCommand -FilePath 'python' -Arguments $pytestArgs

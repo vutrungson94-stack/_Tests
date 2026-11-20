@@ -610,6 +610,17 @@ if ($Ratchet) {
             foreach ($c in $procCandidates) { Write-Host ("  {0}: {1} -> {2}" -f $c.Class, $c.Floor, $c.SuggestedFloor) }
         } else { Write-Host "[process-metrics] no candidates" }
     }
+    $scriptModule = Join-Path $scriptRoot 'Helpers/ScriptHygiene.psm1'
+    if (Test-Path -LiteralPath $scriptModule) {
+        Import-Module $scriptModule -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
+        foreach ($lang in @('node', 'typescript', 'python')) {
+            $scriptCandidates = @(Find-ScriptRatchetCandidates -ProjectRoot $Project -Language $lang)
+            if ($scriptCandidates.Count -gt 0) {
+                Write-Host "[script-hygiene:$lang] candidates:"
+                foreach ($c in $scriptCandidates) { Write-Host ("  {0}: {1} -> {2}" -f $c.Class, $c.Floor, $c.SuggestedFloor) }
+            }
+        }
+    }
     Write-Host "[GTEST] ratchet: done (advisory; raise floors only when measured findings have shrunk)"
 }
 exit $exitCode
