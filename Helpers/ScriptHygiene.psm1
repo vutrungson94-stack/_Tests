@@ -221,9 +221,41 @@ function Invoke-ScriptHygieneGate {
     }
 }
 
+function Find-ScriptRatchetCandidates {
+    <#
+    .SYNOPSIS
+        Suggest raise-only ratchet updates for script-baseline.json.
+    #>
+    [CmdletBinding()]
+    [OutputType([object[]])]
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot,
+        [Parameter(Mandatory)][ValidateSet('node', 'typescript', 'python')][string]$Language
+    )
+    $metrics = Get-ScriptHygieneMetrics -ProjectRoot $ProjectRoot -Language $Language
+    $baselinePath = Join-Path $ProjectRoot 'script-baseline.json'
+    if (-not (Test-Path -LiteralPath $baselinePath -PathType Leaf)) { return @() }
+    $base = Get-Content -LiteralPath $baselinePath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $candidates = [System.Collections.Generic.List[object]]::new()
+    foreach ($c in $metrics.Classes) {
+        $spec = $base.classes.$($c.Class)
+        if (-not $spec) { continue }
+        $floor = [double]$spec.minAdoption
+        if ($c.Adoption -gt $floor + 0.00001) {
+            [void]$candidates.Add([PSCustomObject]@{
+                Class = $c.Class; Current = $c.Adoption; Floor = $floor
+                SuggestedFloor = [math]::Floor($c.Adoption * 10000) / 10000
+                Reason = 'adoption improved'
+            })
+        }
+    }
+    return @($candidates)
+}
+
 Export-ModuleMember -Function @(
     'Get-ScriptSourceFiles',
     'Get-ScriptHygieneMetrics',
     'New-ScriptBaseline',
-    'Invoke-ScriptHygieneGate'
+    'Invoke-ScriptHygieneGate',
+    'Find-ScriptRatchetCandidates'
 )

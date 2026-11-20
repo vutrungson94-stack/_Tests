@@ -97,4 +97,40 @@ function Compare-TestProcessTrend {
     return [PSCustomObject]@{ HasFloor = $hasFloor; Regressions = $regressions }
 }
 
-Export-ModuleMember -Function @('Get-TestProcessMetrics','Compare-TestProcessTrend')
+function Find-ProcessRatchetCandidates {
+    <#
+    .SYNOPSIS
+        Suggest raise-only ratchet updates for process-baseline.json.
+    .DESCRIPTION
+        Compares the live metrics to the committed baseline. A class is a
+        candidate only when its current adoption is strictly higher than the
+        committed floor (or its offender count is strictly lower than the
+        ceiling). Suggestions are advisory; the floor is never raised to make
+        a run green (AGENTS.md §4).
+    #>
+    [CmdletBinding()]
+    [OutputType([object[]])]
+    param(
+        [Parameter(Mandatory)][string]$ToolRoot
+    )
+    $metrics = Get-TestProcessMetrics -ToolRoot $ToolRoot
+    $baselinePath = Join-Path $ToolRoot 'process-baseline.json'
+    if (-not (Test-Path -LiteralPath $baselinePath)) { return @() }
+    $base = Get-Content -LiteralPath $baselinePath -Raw | ConvertFrom-Json
+    $candidates = [System.Collections.Generic.List[object]]::new()
+    foreach ($c in $metrics.Classes) {
+        $spec = $base.adoptionFloor.$($c.Class)
+        if (-not $spec) { continue }
+        $floor = [double]$spec.minAdoption
+        if ($c.Adoption -gt $floor + 0.00001) {
+            [void]$candidates.Add([PSCustomObject]@{
+                Class = $c.Class; Current = $c.Adoption; Floor = $floor
+                SuggestedFloor = [math]::Floor($c.Adoption * 10000) / 10000
+                Reason = 'adoption improved'
+            })
+        }
+    }
+    return @($candidates)
+}
+
+Export-ModuleMember -Function @('Get-TestProcessMetrics','Compare-TestProcessTrend','Find-ProcessRatchetCandidates')
