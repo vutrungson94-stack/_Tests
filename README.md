@@ -113,3 +113,4 @@ without it the gate prints the classes and SKIPs.
 - The harness does not import sibling repositories; no sibling path is referenced in product code. The `locales` gate scans no sibling 7-locale catalogs (this repo intentionally does not carry them) and prints `no sibling catalogs to check`.
 - Honest maturity record: [Docs/Maturity-Assessment.md](Docs/Maturity-Assessment.md) — **not certified**, not a SCAMPI result.
 - Coverage matrix: [Docs/Test-Coverage-Matrix.md](Docs/Test-Coverage-Matrix.md).
+<!-- cross-platform process metrics fix -->
