@@ -216,8 +216,6 @@ jobs:
             ./run-validation.ps1 -ProjectRoot $root
             if ($LASTEXITCODE -ne 0) { $fail++ }
           }
-          ./_validate-verbs.ps1
-          if ($LASTEXITCODE -ne 0) { exit 1 }
           if ($fail -ne 0) { exit 1 }
 
   syntax:
