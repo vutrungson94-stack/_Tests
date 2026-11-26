@@ -1,75 +1,10 @@
-#Requires -Version 5.1
-#Requires -Module Pester
-# Translation.Tests.ps1 - Ensures localization standards for SonVuDev-Upload.
+# Translation.Tests.ps1
 #
-# Implements Enterprise Level 5: no missing translations, no drift between
-# server-side copy and client-side dictionary, and no orphaned keys.
-
-Set-StrictMode -Version 1.0
-
-# Compute skip flag at script level so -Skip can bind during discovery.
-$script:TransRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$script:AnalyzerPath = Join-Path $script:TransRoot 'Helpers	ranslation-analyzer.mjs'
-
-# SonVuDev-Upload path: prefer env var, fallback to sibling of _Tests.
-$script:ProjectRoot = if ($env:SONVUDEV_UPLOAD_PATH) {
-    $env:SONVUDEV_UPLOAD_PATH
-} else {
-    Join-Path $script:TransRoot '..\SonVuDev-Upload'
-}
-
-if (-not (Test-Path (Join-Path $script:ProjectRoot 'public\i18n.js')) -or
-    -not (Test-Path (Join-Path $script:ProjectRoot 'src\pages.js'))) {
-    $script:ProjectRoot = $null
-}
-
-$script:SkipTranslation = -not $script:ProjectRoot
-if ($script:SkipTranslation) {
-    $script:SkipReason = "SonVuDev-Upload not found. Set SONVUDEV_UPLOAD_PATH to enable."
-}
-
-BeforeAll {
-    if ($script:SkipTranslation) { return }
-
-    # Execute the analyzer and capture JSON output
-    $jsonOutput = & node $script:AnalyzerPath $script:ProjectRoot
-    if ($lastExitCode -ne 0) {
-        throw "Translation analyzer failed with exit code ${lastExitCode}. Output: $jsonOutput"
-    }
-    $script:AuditReport = $jsonOutput | ConvertFrom-Json
-}
-
-Describe 'Localization Audit: Parity' {
-    It 'has no missing translations between VI and EN' -Skip:$script:SkipTranslation {
-        $parityErrors = $script:AuditReport.parity
-        $parityErrors.Count | Should -Be 0 -Because "Every key in i18n.js must have both Vietnamese and English translations"
-
-        if ($parityErrors.Count -gt 0) {
-            $details = $parityErrors | ForEach-Object { "$($_.type): $($_.key)" }
-            Write-Host "Parity Errors found:`n$($details -join "`n")" -ForegroundColor Red
-        }
-    }
-}
-
-Describe 'Localization Audit: Consistency' {
-    It 'matches server-side COPY_VI/EN with client-side DICT' -Skip:$script:SkipTranslation {
-        $consistErrors = $script:AuditReport.consistency
-        $consistErrors.Count | Should -Be 0 -Because "COPY_VI/EN in src/pages.js must be perfectly synchronized with public/i18n.js"
-
-        if ($consistErrors.Count -gt 0) {
-            $details = $consistErrors | ForEach-Object { "$($_.type): $($_.key) (Expected: $($_.expected), Actual: $($_.actual))" }
-            Write-Host "Consistency Errors found:`n$($details -join "`n")" -ForegroundColor Red
-        }
-    }
-}
-
-Describe 'Localization Audit: Orphans' {
-    It 'has no orphaned keys in the dictionary' -Skip:$script:SkipTranslation {
-        $orphanKeys = $script:AuditReport.orphans
-        $orphanKeys.Count | Should -Be 0 -Because "Every key in i18n.js must be used at least once in the application"
-
-        if ($orphanKeys.Count -gt 0) {
-            Write-Host "Orphaned Keys found: $($orphanKeys -join ', ')" -ForegroundColor Yellow
-        }
-    }
-}
+# Localization parity checks for a consumer project used to live here. That
+# coupled this harness to a sibling repository, which violates the independence
+# rule (AGENTS.md SS4): sibling tools are consumed as external processes and are
+# never graded or baselined from inside _Tests.
+#
+# The check has been relocated to the consumer repository. This file is kept as a
+# placeholder so the suite runner does not fail on a missing path; it defines no
+# tests and contributes zero to the pass total.

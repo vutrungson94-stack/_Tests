@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 
 /**
- * Translation Audit Analyzer for SonVuDev-Upload
+ * Translation Audit Analyzer for a consumer Node project
  * Implements Enterprise Level 5 standards for localization validation.
  */
 export function auditTranslations(projectRoot) {

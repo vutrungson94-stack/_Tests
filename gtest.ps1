@@ -43,6 +43,8 @@ param(
     [switch]$HtmlReport,
     [switch]$Sarif,
     [switch]$Changed,
+    [switch]$Incremental,
+    [switch]$Runtime,
     [string]$BaseRef = ''
 )
 
@@ -135,7 +137,7 @@ if ($List -or $All) {
         $candidates | Format-Table Name, Type, Path -AutoSize
         exit 0
     }
-    $workspaceSummary = Invoke-WorkspaceRun -WorkspaceRoot $resolvedWorkspace -Exclude $Exclude -Include $Include -TimeoutSeconds $WorkspaceTimeoutSeconds -Parallel $Parallel -Changed:$Changed -BaseRef $BaseRef -Coverage:$Coverage
+    $workspaceSummary = Invoke-WorkspaceRun -WorkspaceRoot $resolvedWorkspace -Exclude $Exclude -Include $Include -TimeoutSeconds $WorkspaceTimeoutSeconds -Parallel $Parallel -Changed:($Changed -or $Incremental) -BaseRef $BaseRef -Coverage:$Coverage
     if ($HtmlReport -and -not $NoReport) {
         $htmlModule = Join-Path $scriptRoot 'Modules/HtmlReport.psm1'
         Import-Module $htmlModule -Force -Global -DisableNameChecking -ErrorAction Stop
@@ -412,7 +414,7 @@ if (-not $NoReport) {
     $reportDir = if ($ReportPath) { $ReportPath } else { Join-Path $scriptRoot 'TestResults' }
 }
 try {
-    $exitCode = Start-GTest -Project $Project -Type $Type -NonInteractive:$NonInteractive -ReportPath $reportDir -NoReport:$NoReport -Coverage:$Coverage
+    $exitCode = Start-GTest -Project $Project -Type $Type -NonInteractive:$NonInteractive -ReportPath $reportDir -NoReport:$NoReport -Coverage:$Coverage -Runtime:$Runtime
 } catch {
     Write-Host "FATAL: $($_.Exception.Message)" -ForegroundColor Red
     $exitCode = 1

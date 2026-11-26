@@ -58,7 +58,7 @@ anything here. It is NOT CMMI L5 and must never be cited as one.
    SCAMPI appraisal is in `Docs/Appraisal-Dossier.md`. Neither is an SLO.
 3. **No cross-project evidence.** The envelope covers this repo only;
    measuring a different larger project (one of the backup consumers
-   such as `PC-Cleanup` or `BAOS` would fit, but none of them has been
+   such as `a consumer C# project` or `a multi-project workspace` would fit, but none of them has been
    asked to adopt this process) with trending, is not evidenced.
 4. **No CAR closure-effectiveness EVIDENCE yet.** `Tests/CarEffectiveness.Tests.ps1`
    + `Tests/car-ledger.json` are committed (empty): the gate forces verified
@@ -76,7 +76,7 @@ anything here. It is NOT CMMI L5 and must never be cited as one.
    SDK's Roslyn `5.9.0.0` will not load into this host's PowerShell 7.6.6 -
    assembly identity error 0x80131040, even in a bare fresh session);
    `dotnet test` SKIP (the consumer has no `*.Tests.csproj`, by design).
-   The LamToanLop1 baseline (measured 2026-11-15, 23 files) is untouched.
+   The a consumer PowerShell project baseline (measured 2026-11-15, 23 files) is untouched.
    Stated here, not implied.
 7. **Committed runtime/generated artifacts were removed in this pass.**
    `distributed-report/` (a 2026-10-19 demo report) was tracked in git;
@@ -89,7 +89,7 @@ anything here. It is NOT CMMI L5 and must never be cited as one.
    objective measurable, then set it.
 2. Populate the CAR closure-effectiveness ledger from real failures - the
    mechanism is committed (empty); a population does not exist yet.
-3. Re-measure the LamToanLop1 hygiene envelope on a host where the
+3. Re-measure the a consumer PowerShell project hygiene envelope on a host where the
    harness's Roslyn actually loads (assembly identity must match) -
    the 2026-11-15 baseline predates the 2026-11-16 harness change.
 4. Invite an independent reviewer before any certification claim.
@@ -152,9 +152,9 @@ to this repository too.
   folder, the runner passes `--test-adapter-path` from the NuGet cache.
 - Zero-test detection: a command that exits 0 while printing
   `No test is available` is a failure. This caught a real fake green in
-  `DotnetSdkPortableUpdater` before the adapter path was fixed.
-- Test evidence: `DotnetSdkPortableUpdater` 89 xUnit tests pass;
-  `RAMCleaner` 47 Pester tests pass; `TrueCapacityTester` passes its headless
+  `a consumer .NET project` before the adapter path was fixed.
+- Test evidence: `a consumer .NET project` 89 xUnit tests pass;
+  `a consumer .NET+PowerShell project` 47 Pester tests pass; `a consumer .NET project` passes its headless
   `--self-check` gate. Baselines were added for all three target projects.
 - The harness suite is 127 tests in 23 files; `-SelfTest` exited 0 with
   `126 passed, 0 failed, 1 skipped` (the one skip is the source-validation
@@ -166,8 +166,8 @@ to this repository too.
   negative control (RATCHET VIOLATION). The metric now treats "zero modules"
   and "zero functions" as parity instead of 0% adoption, so a single-file
   PowerShell tool can commit a floor of 1 without a false red.
-- A real `SonVuDev-Upload` run through gtest on the current tree (report
-  `gtest-SonVuDev-Upload-20261118-191348-513.json`) produced `685 passed,
+- A real `a consumer Node project` run through gtest on the current tree (report
+  `gtest-a consumer Node project-20261118-191348-513.json`) produced `685 passed,
   0 failed, 685 total` and exit 0, adding the SPC run-rule negative controls
   (a flat series is not "eight points on one side") on top of the free
   origin-balancer, edge-cache failover, CSP-nonce, SLO-coverage and signed
@@ -177,7 +177,7 @@ to this repository too.
   pre-`7737679` snapshot whose three `ssr-locale` reds were fixed by that
   commit; the coverage matrix carries the current evidence and keeps both
   older results as history.
-- A real `RAMCleaner` run used the new Pester fallback (no .NET SDK) and
+- A real `a consumer .NET+PowerShell project` run used the new Pester fallback (no .NET SDK) and
   executed its 47 behavioral tests: `47 passed, 0 failed`. Before this change
   the dotnet branch returned at the SDK probe and those tests were unreachable.
 
@@ -204,13 +204,13 @@ to this repository too.
 
 ## Update 2026-11-17 — project-owned tests outside _Tests
 
-- `DotnetSdkPortableUpdater`: 89 xUnit tests pass through `gtest -Project`.
-- `RAMCleaner`: 47 Pester tests pass through the Pester fallback.
-- `TrueCapacityTester`: 1 headless `--self-check` Pester gate passes.
-- `trusted_locations_excel`: 4 Pester tests pass for registry-key construction,
+- `a consumer .NET project`: 89 xUnit tests pass through `gtest -Project`.
+- `a consumer .NET+PowerShell project`: 47 Pester tests pass through the Pester fallback.
+- `a consumer .NET project`: 1 headless `--self-check` Pester gate passes.
+- `a consumer PowerShell project`: 4 Pester tests pass for registry-key construction,
   system-directory blocking, user-folder allowance and INI parsing. The script
   gained a dot-source guard so tests do not launch the interactive menu.
-- A `TrueCapacityTester` xUnit project was attempted; it compiled, but the
+- A `a consumer .NET project` xUnit project was attempted; it compiled, but the
   sandboxed testhost aborted with `Win32Exception (5): Access is denied` before
   any test executed. It was removed rather than recorded as evidence. The
   verified self-check gate remains in place.
@@ -218,8 +218,8 @@ to this repository too.
 ## Update 2026-11-17 — workspace orchestration and doctor
 
 - `Modules/WorkspaceRunner.psm1` discovers project roots under a workspace:
-  one marker in a top-level folder means one project (TrueCapacityTester),
-  several marker roots split into those roots (BAOS/BCTC, BAOS/CheckExcel),
+  one marker in a top-level folder means one project (a consumer .NET project),
+  several marker roots split into those roots (a multi-project workspace/BCTC, a multi-project workspace/CheckExcel),
   and `*.Tests.ps1` without a marker means a PowerShell project.
 - `gtest -List` prints the discovery result; `gtest -All` runs each project in
   its own `pwsh` process with a separate report directory and aggregates the

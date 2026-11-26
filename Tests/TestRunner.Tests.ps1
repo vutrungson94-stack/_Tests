@@ -79,16 +79,16 @@ Describe 'Get-ProjectTestType (the inventory in backup)' {
         Get-ProjectTestType -ProjectDir $p | Should -Be 'dotnet'
     }
 
-    It 'detects .NET from a nested csproj layout (BAOS-like)' {
+    It 'detects .NET from a nested csproj layout (nested-layout)' {
         $p = Join-Path $script:tmpRoot 'ws'; $null = New-Item -ItemType Directory -Path (Join-Path $p 'BCTC') -Force; $null = New-Item -ItemType Directory -Path (Join-Path $p 'CheckExcel') -Force
         Set-Content -LiteralPath (Join-Path $p 'BCTC/BCTC.csproj') -Value '<Project></Project>' -Encoding UTF8
         Set-Content -LiteralPath (Join-Path $p 'CheckExcel/CheckExcel.csproj') -Value '<Project></Project>' -Encoding UTF8
         Get-ProjectTestType -ProjectDir $p | Should -Be 'dotnet'
     }
 
-    It 'detects .NET from a src/ layout, not the root (TrueCapacityTester-like)' {
+    It 'detects .NET from a src/ layout, not the root (a consumer .NET project-like)' {
         $p = Join-Path $script:tmpRoot 'root'; $null = New-Item -ItemType Directory -Path (Join-Path $p 'src') -Force
-        Set-Content -LiteralPath (Join-Path $p 'src/TrueCapacityTester.csproj') -Value '<Project></Project>' -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $p 'src/a consumer .NET project.csproj') -Value '<Project></Project>' -Encoding UTF8
         Get-ProjectTestType -ProjectDir $p | Should -Be 'dotnet'
     }
 
@@ -110,7 +110,7 @@ Describe 'Get-ProjectTestType (the inventory in backup)' {
         Get-ProjectTestType -ProjectDir $p | Should -Be 'powershell'
     }
 
-    It 'detects vb6 from .cls/.bas/.vbp (MouseWheel-like)' {
+    It 'detects vb6 from .cls/.bas/.vbp (a VBA/VB6 consumer-like)' {
         $p = Join-Path $script:tmpRoot 'vb6'; $null = New-Item -ItemType Directory -Path $p -Force
         Set-Content -LiteralPath (Join-Path $p 'Module.bas') -Value 'Attribute VB_Name = "Module"' -Encoding UTF8
         Get-ProjectTestType -ProjectDir $p | Should -Be 'vb6'

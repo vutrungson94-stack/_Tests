@@ -505,6 +505,25 @@ function Write-TestRunReport {
     return [PSCustomObject]@{ JsonPath = $jsonPath; XmlPath = $xmlPath; BaseName = $baseName }
 }
 
+
+$script:GTestReportWriters = [System.Collections.Generic.List[object]]::new()
+
+function Register-GTestReportWriter {
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][scriptblock]$Writer
+    )
+    $entry = New-Object -TypeName PSObject
+    Add-Member -InputObject $entry -NotePropertyName Name -NotePropertyValue $Name
+    Add-Member -InputObject $entry -NotePropertyName Writer -NotePropertyValue $Writer
+    $script:GTestReportWriters.Add($entry)
+    return $Name
+}
+
+function Get-GTestReportWriters {
+    return @($script:GTestReportWriters)
+}
+
 Export-ModuleMember -Function @(
     'New-TestRunResult',
     'Get-TestCountsFromOutput',
@@ -522,5 +541,7 @@ Export-ModuleMember -Function @(
     'ConvertFrom-PythonCoverageJson',
     'Get-CoverageFromArtifact',
     'Invoke-CapturedCommand',
-    'Write-TestRunReport'
+    'Write-TestRunReport',
+    'Register-GTestReportWriter',
+    'Get-GTestReportWriters'
 )

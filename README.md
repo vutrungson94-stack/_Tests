@@ -25,7 +25,7 @@
 ```
 
 ## Supported Test Types
-dotnet, node, python, go, rust, java-maven, java-gradle, powershell, auto
+dotnet, node, python, go, rust, java-maven, java-gradle, cpp-cmake, cpp-make, ruby, php, dart, swift, powershell, vb6, auto
 
 ## Source Validation
 The validation runner takes a language inventory before it checks anything:

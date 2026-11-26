@@ -3,7 +3,7 @@
 # The harness already measures its own PowerShell streams (ProcessMetrics.psm1:
 # orphanModules / duplicateFunctions / hardcodedPaths). This module applies the
 # SAME three questions - hardcode, orphan, duplication - to a C# / .NET target
-# such as LamToanLop1, using the Roslyn compiler that ships inside the .NET SDK
+# such as a consumer PowerShell project, using the Roslyn compiler that ships inside the .NET SDK
 # (no NuGet restore, no text-regex guesses that flag lambdas and calls as
 # declarations).
 #
@@ -87,7 +87,7 @@ function Get-EnterpriseProjectLanguage {
     param([Parameter(Mandatory)][string]$ProjectRoot)
 
     # Top-level-only detection misses multi-project solutions where the .csproj
-    # lives in sub-folders (BAOS\BCTC, BAOS\CheckExcel, src\TrueCapacityTester).
+    # lives in sub-folders (a multi-project workspace\BCTC, a multi-project workspace\CheckExcel, src\a consumer .NET project).
     # Scan recursively, excluding build/vendor output; the harness must either
     # measure or say why it cannot - never silently skip.
     $excludeRe = '(^|[\\/])(node_modules|\.git|bin|obj|deps|third-party|vendor|packages|dist|publish-output|build-output|\.vs|\.idea|\.vscode|\.gbuildbot|\.gbuildcache|build-reports|build-output)([\\/]|$)'

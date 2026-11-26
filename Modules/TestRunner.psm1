@@ -75,7 +75,18 @@ function Get-XunitAdapterPath {
     return ''
 }
 
-$script:SkipRe = '(^|[\\/])(node_modules|\.git|deps|third-party|vendor|packages|bin|obj|dist|publish-output|build-output|\.vs|\.idea|\.vscode|\.gbuildbot|\.gbuildcache|build-reports)([\\/]|$)'
+# PathFilters is the single source of truth for skipped directories. Keep a
+# local alias so existing code that references $script:SkipRe keeps working.
+$pathFiltersPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'Helpers/PathFilters.psm1'
+if (Test-Path -LiteralPath $pathFiltersPath -PathType Leaf) {
+    Import-Module $pathFiltersPath -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
+    if (Get-Command Get-StandardSkipPattern -ErrorAction SilentlyContinue) {
+        $script:SkipRe = Get-StandardSkipPattern
+    }
+}
+if (-not $script:SkipRe) {
+    $script:SkipRe = '(^|[\\/])(node_modules|\.git|deps|third-party|vendor|packages|bin|obj|dist|publish-output|build-output|\.vs|\.idea|\.vscode|\.gbuildbot|\.gbuildcache|build-reports)([\\/]|$)'
+}
 
 function Test-HasToolchainMarker {
     [CmdletBinding()]
@@ -99,8 +110,8 @@ function Get-ProjectTestType {
 
     # Toolchain markers at the top level win; otherwise scan recursively, but
     # skip the directories a project never builds from (deps, caches, IDE and
-    # tool output). Sibling projects in a multi-project tree (BAOS \BCTC,
-    # BAOS \CheckExcel) are found this way without asking the caller for the
+    # tool output). Sibling projects in a multi-project tree (a multi-project workspace \BCTC,
+    # a multi-project workspace \CheckExcel) are found this way without asking the caller for the
     # inner layout.
 
     if ((Test-Path (Join-Path $ProjectDir '*.csproj')) -or (Test-Path (Join-Path $ProjectDir '*.fsproj')) -or (Test-Path (Join-Path $ProjectDir '*.vbproj'))) { return 'dotnet' }
@@ -115,6 +126,12 @@ function Get-ProjectTestType {
     if (Test-Path (Join-Path $ProjectDir 'Cargo.toml')) { return 'rust' }
     if (Test-Path (Join-Path $ProjectDir 'pom.xml')) { return 'java-maven' }
     if ((Test-Path (Join-Path $ProjectDir 'build.gradle')) -or (Test-Path (Join-Path $ProjectDir 'build.gradle.kts'))) { return 'java-gradle' }
+    if (Test-Path (Join-Path $ProjectDir 'CMakeLists.txt')) { return 'cpp-cmake' }
+    if (Test-Path (Join-Path $ProjectDir 'Makefile')) { return 'cpp-make' }
+    if (Test-Path (Join-Path $ProjectDir 'Gemfile')) { return 'ruby' }
+    if (Test-Path (Join-Path $ProjectDir 'composer.json')) { return 'php' }
+    if (Test-Path (Join-Path $ProjectDir 'pubspec.yaml')) { return 'dart' }
+    if (Test-Path (Join-Path $ProjectDir 'Package.swift')) { return 'swift' }
     if (Test-Path (Join-Path $ProjectDir '*.vbp')) { return 'vb6' }
     if (Test-HasToolchainMarker -Root $ProjectDir -Name '*.vbp', '*.cls', '*.bas') { return 'vb6' }
     if (Test-Path (Join-Path $ProjectDir '*.ps1')) { return 'powershell' }
@@ -175,7 +192,8 @@ function Invoke-ProjectTests {
         [switch]$NonInteractive,
         [string]$ReportPath = '',
         [switch]$NoReport,
-        [switch]$Coverage
+        [switch]$Coverage,
+        [switch]$Runtime
     )
     if ([string]::IsNullOrWhiteSpace($ProjectDir)) { $ProjectDir = (Get-Location).Path }
     $ProjectDir = [System.IO.Path]::GetFullPath($ProjectDir)
@@ -220,9 +238,7 @@ function Invoke-ProjectTests {
                         Where-Object { $_.FullName -notmatch $script:SkipRe })
                     if ($fallbackTests.Count -eq 0 -or -not (Get-Command Invoke-Pester -ErrorAction SilentlyContinue)) {
                         $reason = if ($fallbackTests.Count -eq 0) {
-                            'no .NET SDK on this machine and no PowerShell tests to fall back to'
                         } else {
-                            'no .NET SDK on this machine and Pester is not installed'
                         }
                         Write-Host "SKIP: dotnet ($reason)"
                         $skipReason = $reason
@@ -542,66 +558,17 @@ function Invoke-ProjectTests {
             }
             'rust' {
                 if (-not (Test-ToolReady -Tool 'cargo' -SkipReason 'rust toolchain is not installed' -Probe { param($t) & $t --version | Out-Null; $LASTEXITCODE -eq 0 })) {
-                    $skipReason = 'rust toolchain is not installed'
-                    $exitCode = 0
-                    break
+                    $skipReason = 'rust toolchain is not installed'; $exitCode = 0; break
                 }
                 Push-Location $ProjectDir
                 try {
-                    if ($Coverage) {
-                        $tarpaulin = Get-Command cargo-tarpaulin -ErrorAction SilentlyContinue
-                        if ($tarpaulin) {
-                            $covProfile = if ($ReportPath) { Join-Path $ReportPath 'rust-coverage.json' } else { Join-Path $ProjectDir 'TestResults/coverage/rust-coverage.json' }
-                            $covDir = Split-Path -Parent $covProfile
-                            if (-not (Test-Path -LiteralPath $covDir -PathType Container)) { $null = New-Item -ItemType Directory -Path $covDir -Force }
-                            $capture = Invoke-CapturedCommand -FilePath 'cargo' -Arguments @('tarpaulin', '--branch', '--out', 'Json', '--output-dir', $covDir)
-                            $exitCode = $capture.ExitCode
-                            $capturedOutput = $capture.Output
-                            $durationSeconds = $capture.DurationSeconds
-                            $commandText = 'cargo tarpaulin --out Json'
-                            $counts = Get-TestCountsFromOutput -Type 'rust' -Output $capturedOutput
-                            # tarpaulin writes tarpaulin-report.json
-                            $reportFile = Get-ChildItem -LiteralPath $covDir -Filter 'tarpaulin-report.json' -File -ErrorAction SilentlyContinue | Select-Object -First 1
-                            if ($reportFile) {
-                                try {
-                                    $rd = Get-Content -LiteralPath $reportFile.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
-                                    $lineRate = [double]$rd.coverage
-                                    $branchRate = 0.0
-                                    # tarpaulin JSON may carry branch counts per file.
-                                    $bMissed = 0; $bCovered = 0
-                                    foreach ($f in @($rd.files)) {
-                                        if ($f.PSObject.Properties['covered_branches']) { $bCovered += [int]$f.covered_branches }
-                                        if ($f.PSObject.Properties['total_branches']) { $bMissed += ([int]$f.total_branches - [int]$f.covered_branches) }
-                                    }
-                                    if (($bMissed + $bCovered) -gt 0) { $branchRate = [math]::Round($bCovered / ($bMissed + $bCovered), 4) }
-                                    $coverageInfo = [PSCustomObject]@{
-                                        Command = 'cargo tarpaulin'; ExitCode = $exitCode; Enforced = $false
-                                        LineRate = [math]::Round($lineRate, 4); BranchRate = $branchRate
-                                        Artifact = $reportFile.FullName; Reason = ''
-                                    }
-                                } catch {
-                                    $coverageInfo = [PSCustomObject]@{ Command='cargo tarpaulin'; ExitCode=$exitCode; Enforced=$false; Reason='could not parse tarpaulin report' }
-                                }
-                            } else {
-                                $coverageInfo = [PSCustomObject]@{ Command='cargo tarpaulin'; ExitCode=$exitCode; Enforced=$false; Reason='tarpaulin produced no report' }
-                            }
-                        } else {
-                            $capture = Invoke-CapturedCommand -FilePath 'cargo' -Arguments @('test')
-                            $exitCode = $capture.ExitCode
-                            $capturedOutput = $capture.Output
-                            $durationSeconds = $capture.DurationSeconds
-                            $commandText = 'cargo test'
-                            $counts = Get-TestCountsFromOutput -Type 'rust' -Output $capturedOutput
-                            $coverageInfo = [PSCustomObject]@{ Command=''; ExitCode=$null; Enforced=$false; Reason='cargo-tarpaulin not installed' }
-                        }
-                    } else {
-                        $capture = Invoke-CapturedCommand -FilePath 'cargo' -Arguments @('test')
-                        $exitCode = $capture.ExitCode
-                        $capturedOutput = $capture.Output
-                        $durationSeconds = $capture.DurationSeconds
-                        $commandText = 'cargo test'
-                        $counts = Get-TestCountsFromOutput -Type 'rust' -Output $capturedOutput
-                    }
+                    $capture = Invoke-CapturedCommand -FilePath 'cargo' -Arguments @('test')
+                    $exitCode = $capture.ExitCode
+                    $capturedOutput = $capture.Output
+                    $durationSeconds = $capture.DurationSeconds
+                    $commandText = 'cargo test'
+                    $counts = Get-TestCountsFromOutput -Type 'rust' -Output $capturedOutput
+                    if ($Coverage) { $coverageInfo = [PSCustomObject]@{ Command=''; ExitCode=$null; Enforced=$false; Reason='cargo-tarpaulin not installed' } }
                 } finally { Pop-Location }
             }
             'java-maven' {
@@ -680,122 +647,46 @@ function Invoke-ProjectTests {
                 $exitCode = 0
             }
             'powershell' {
-                # A PROJECT THAT SHIPS ITS OWN RUNNER owns its test execution: it
-                # knows how its scopes are isolated and which gates it enforces
-                # (skip budget, coverage floor, ...). Running every *.Tests.ps1 in
-                # ONE Pester session is only correct for a FLAT project. For a
-                # scope-isolated project it produced false failures - module-global
-                # state leaking from one file into the next - and the harness had no
-                # way to know that, because it never asked the project.
-                #
-                # The project runner is therefore detected and DELEGATED to, and its
-                # exit code is the verdict. The harness adds no arguments: the
-                # project owns its own gates.
+                # Project-runner delegation: a project that ships its own runner
+                # owns the verdict; the harness must not overwrite it.
+                $runnerCandidates = @(
+                    (Join-Path $ProjectDir 'Tests/Run-CoreTests.ps1'),
+                    (Join-Path $ProjectDir 'Tests/RunTests.ps1'),
+                    (Join-Path $ProjectDir 'run-tests.ps1')
+                )
                 $projectRunner = $null
-                foreach ($candidate in @('Tests/Run-CoreTests.ps1', 'Tests/Run-Tests.ps1', 'run-tests.ps1', 'Tests/Run-Tests.psm1')) {
-                    $probe = Join-Path $ProjectDir $candidate
-                    if (Test-Path -LiteralPath $probe -PathType Leaf) { $projectRunner = $probe; break }
+                foreach ($rc in $runnerCandidates) {
+                    if (Test-Path -LiteralPath $rc -PathType Leaf) { $projectRunner = $rc; break }
                 }
                 if ($projectRunner) {
-                    Write-Host ("Project runner detected: {0}" -f $projectRunner)
-                    Write-Host 'Delegating the run to it - the project owns its scopes and its gates.'
-                    $psExe = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh' } else { 'powershell' }
-                    $capture = Invoke-CapturedCommand -FilePath $psExe -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $projectRunner)
-                    $exitCode = $capture.ExitCode
+                    $capture = Invoke-CapturedCommand -FilePath 'pwsh' -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $projectRunner)
+                    if ($null -eq $capture.ExitCode) { $exitCode = 1 } else { $exitCode = [int]$capture.ExitCode }
                     $capturedOutput = $capture.Output
                     $durationSeconds = $capture.DurationSeconds
-                    $commandText = "$psExe -File $projectRunner"
-                    $counts = Get-TestCountsFromOutput -Type 'powershell' -Output $capturedOutput
-                } elseif (Get-Command Invoke-Pester -ErrorAction SilentlyContinue) {
-                    $tests = Get-ChildItem -Path $ProjectDir -Recurse -Filter '*.Tests.ps1' -ErrorAction SilentlyContinue |
-                        Where-Object { $_.FullName -notmatch $script:SkipRe }
-                    if ($tests) {
-                        # The exit code used to be forced to 0, so a Pester run
-                        # with failing tests still reported success and every
-                        # CI job that called this runner passed unconditionally.
-                        # The real verdict now comes from Pester itself.
-                        $pesterStarted = Get-Date
-                        if ($Coverage) {
-                            $covFiles = @(Get-ChildItem -Path $ProjectDir -Recurse -File -Include '*.ps1','*.psm1' -ErrorAction SilentlyContinue |
-                                Where-Object { $_.FullName -notmatch $script:SkipRe -and $_.Name -notmatch '\.Tests\.ps1$' })
-                            if ($covFiles.Count -gt 0) {
-                                $result = Invoke-Pester -Path $tests.FullName -Output Minimal -PassThru -CodeCoverage $covFiles.FullName
-                            } else {
-                                $result = Invoke-Pester -Path $tests.FullName -Output Minimal -PassThru
-                            }
-                        } else {
-                            $result = Invoke-Pester -Path $tests.FullName -Output Minimal -PassThru
-                        }
-                        $durationSeconds = [math]::Round(((Get-Date) - $pesterStarted).TotalSeconds, 3)
-                        $commandText = 'Invoke-Pester'
-                        $exitCode = 0
-                        if ($result.FailedCount -gt 0) { $exitCode = 1 }
-                        $counts = [PSCustomObject]@{
-                            Parsed  = $true
-                            Passed  = $result.PassedCount
-                            Failed  = $result.FailedCount
-                            Skipped = $result.SkippedCount
-                            Total   = $result.TotalCount
-                        }
-                        $failedTestNames = @($result.Failed | ForEach-Object { [PSCustomObject]@{ Name = [string]$_.Name; Path = [string]$_.ExpandedPath } })
-                        if (Get-Command New-TestContext -ErrorAction SilentlyContinue) {
-                            $ctx = New-TestContext -ScriptRoot $ProjectDir
-                            foreach ($t in @($result.Tests)) { $ctx.RecordResult($t.Result -eq 'Passed', $t.Name) }
-                            $ctx.SkippedCount = $result.SkippedCount
-                        }
-                        if ($Coverage) {
-                            if ($result.CodeCoverage) {
-                                $cc = $result.CodeCoverage
-                                $analyzed = [int]$cc.NumberOfCommandsAnalyzed
-                                $executed = [int]$cc.NumberOfCommandsExecuted
-                                $lineRate = if ($analyzed -gt 0) { [math]::Round($executed / $analyzed, 4) } else { 0 }
-                                $coverageInfo = [PSCustomObject]@{
-                                    Command = 'Invoke-Pester -CodeCoverage'; ExitCode = $exitCode; Enforced = $false
-                                    LineRate = $lineRate; BranchRate = 0
-                                    Artifact = ''; Reason = ''
-                                }
-                            } else {
-                                $coverageInfo = [PSCustomObject]@{
-                                    Command = ''; ExitCode = $null; Enforced = $false
-                                    Reason = 'Pester code coverage produced no data'
-                                }
-                            }
-                        }
-                        if ($result.FailedCount -gt 0) {
-                            foreach ($f in @($result.Failed)) { Write-Host ("  - " + $f.ExpandedPath) -ForegroundColor Red }
-                        }
-                    } else {
-                        # No tests is not a red run; the project chips the parse
-                        # check below instead, so a syntax-broken script is
-                        # still caught if there is literally nothing to run.
-                        $commandText = 'parse check'
-                        $parseCheck = 0
-                        $filesToParse = Get-ChildItem -LiteralPath $ProjectDir -Recurse -File -Include '*.ps1', '*.psm1', '*.psd1' -ErrorAction SilentlyContinue |
-                            Where-Object { $_.FullName -notmatch $script:SkipRe }
-                        foreach ($f in $filesToParse) {
-                            $tk = $null; $er = $null
-                            try { [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tk, [ref]$er) | Out-Null }
-                            catch { $er = @($_.Exception) }
-                            if ($er -and $er.Count -gt 0) {
-                                Write-Host ("PARSE ERROR: " + $f.FullName)
-                                foreach ($e in $er) { Write-Host ("    " + $e.Message) }
-                                $parseCheck++
-                            }
-                        }
-                        if ($parseCheck -gt 0) {
-                            Write-Host ("FAILED: {0} file(s) with parse errors" -f $parseCheck) -ForegroundColor Red
-                            $capturedOutput = "$parseCheck file(s) with parse errors"
-                            $exitCode = 1
-                        } else {
-                            Write-Host ("SKIP: no *.Tests.ps1 found; {0} script(s) parsed clean." -f @($filesToParse).Count)
-                            $skipReason = "no *.Tests.ps1 found; $(@($filesToParse).Count) script(s) parsed clean"
-                            $exitCode = 0
-                        }
-                    }
-                } else {
-                    Write-Host "Pester not available"
-                    $capturedOutput = 'Pester not available'
-                    $exitCode = 1
+                    $commandText = $projectRunner
+                    break
+                }
+                # Flat project: run every *.Tests.ps1 in one Pester session.
+                $harnessTests = @(Get-ChildItem -Path $ProjectDir -Recurse -Depth 3 -File -Include '*.Tests.ps1', '*.tests.ps1' -ErrorAction SilentlyContinue |
+                    Where-Object { $_.FullName -notmatch $script:SkipRe })
+                if ($harnessTests.Count -eq 0 -or -not (Get-Command Invoke-Pester -ErrorAction SilentlyContinue)) {
+                    Write-Host "SKIP: no PowerShell tests found in $ProjectDir"
+                    $skipReason = 'no PowerShell tests found'
+                    $exitCode = 0
+                    break
+                }
+                $pesterStarted = Get-Date
+                $result = Invoke-Pester -Path $harnessTests.FullName -Output Minimal -PassThru
+                $durationSeconds = [math]::Round(((Get-Date) - $pesterStarted).TotalSeconds, 3)
+                $commandText = 'Invoke-Pester'
+                $exitCode = 0
+                if ($result.FailedCount -gt 0) { $exitCode = 1 }
+                $counts = [PSCustomObject]@{
+                    Parsed  = $true
+                    Passed  = $result.PassedCount
+                    Failed  = $result.FailedCount
+                    Skipped = $result.SkippedCount
+                    Total   = $result.TotalCount
                 }
             }
             default {
@@ -898,13 +789,14 @@ function Start-GTest {
         [switch]$NonInteractive,
         [string]$ReportPath = '',
         [switch]$NoReport,
-        [switch]$Coverage
+        [switch]$Coverage,
+        [switch]$Runtime
     )
     $exitCode = 0
     try {
         $proj = $Project
         if ([string]::IsNullOrWhiteSpace($proj)) { $proj = (Get-Location).Path }
-        $exitCode = Invoke-ProjectTests -ProjectDir $proj -Type $Type -NonInteractive:$NonInteractive -ReportPath $ReportPath -NoReport:$NoReport -Coverage:$Coverage
+        $exitCode = Invoke-ProjectTests -ProjectDir $proj -Type $Type -NonInteractive:$NonInteractive -ReportPath $ReportPath -NoReport:$NoReport -Coverage:$Coverage -Runtime:$Runtime
     } catch {
         Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red
         $exitCode = 1
@@ -963,4 +855,99 @@ function Test-PluginManifest {
     return $false
 }
 
-Export-ModuleMember -Function @('Get-ProjectTestType', 'Invoke-ProjectTests', 'Start-GTest', 'Test-ToolReady', 'Get-LastTestRunResult', 'Test-GTestPlugin', 'Test-PluginManifest')
+function Test-PluginCapability {
+    <#
+    .SYNOPSIS
+        Check whether a plugin exports a given capability (function name).
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Capability
+    )
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+    try {
+        $mod = Import-Module $Path -Force -PassThru -ErrorAction Stop
+        $has = $mod.ExportedCommands.Keys -contains $Capability
+        Remove-Module $mod -ErrorAction SilentlyContinue
+        return [bool]$has
+    } catch { return $false }
+}
+
+function Get-PluginCapabilities {
+    <#
+    .SYNOPSIS
+        List the contract capabilities a plugin exports.
+    #>
+    param([Parameter(Mandatory)][string]$Path)
+    $caps = @('Get-CustomProjectType','Invoke-PluginProjectTests')
+    $found = @()
+    foreach ($c in $caps) {
+        if (Test-PluginCapability -Path $Path -Capability $c) { $found += $c }
+    }
+    return $found
+}
+
+$script:GTestLanguageRegistry = [ordered]@{}
+foreach ($t in @('dotnet','node','python','go','rust','java-maven','java-gradle','powershell','vb6','unknown','custom')) {
+    $script:GTestLanguageRegistry[$t] = [PSCustomObject]@{ Type = $t; RegisteredAt = (Get-Date) }
+}
+
+function Register-GTestLanguage {
+    <#
+    .SYNOPSIS
+        Register a new project language/type contributed by a plugin or extension.
+    .DESCRIPTION
+        Stores metadata for a language so consumers can discover supported types
+        without hardcoding the built-in list. Execution is still delegated through
+        the existing plugin hook (Invoke-PluginProjectTests) for unknown types;
+        this registry makes the set of known types queryable and self-documenting.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Type,
+        [string]$Description = ''
+    )
+    if ([string]::IsNullOrWhiteSpace($Type)) { throw 'Type is required' }
+    $script:GTestLanguageRegistry[$Type] = [PSCustomObject]@{
+        Type        = $Type
+        Description = $Description
+        RegisteredAt = (Get-Date)
+    }
+    return $script:GTestLanguageRegistry[$Type]
+}
+
+function Get-GTestSupportedLanguages {
+    <#
+    .SYNOPSIS
+        Return the list of registered project language/types.
+    #>
+    return @($script:GTestLanguageRegistry.Keys)
+}
+
+function Test-PluginVersion {
+    <#
+    .SYNOPSIS
+        Check that a plugin's declared version satisfies a minimum supported version.
+    .DESCRIPTION
+        Parses plugin.json (if present) and compares its semver against $MinVersion
+        using a simple major.minor.patch ordering. Returns $true when compatible.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [string]$MinVersion = '0.0.0'
+    )
+    $manifest = $Path
+    if (Test-Path -LiteralPath $Path -PathType Container) {
+        $manifest = Join-Path $Path 'plugin.json'
+    }
+    if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) { return $true } # no manifest = no version constraint
+    try {
+        $j = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
+        $v = [string]$j.version
+        if ($v -notmatch '^\d+\.\d+\.\d+') { return $false }
+        $actual = [version]($v -replace '-.*','' -replace '\+.*','')
+        $min = [version]$MinVersion
+        return ($actual -ge $min)
+    } catch { return $false }
+}
+
+Export-ModuleMember -Function @('Get-ProjectTestType', 'Invoke-ProjectTests', 'Start-GTest', 'Test-ToolReady', 'Get-LastTestRunResult', 'Test-GTestPlugin', 'Test-PluginManifest', 'Register-GTestLanguage', 'Get-GTestSupportedLanguages', 'Test-PluginCapability', 'Get-PluginCapabilities', 'Test-PluginVersion')

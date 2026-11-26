@@ -3,10 +3,15 @@
 # `gtest -All` is the workspace entry point. Discovery is deliberately
 # conservative: a top-level folder with exactly one project marker is one
 # project (even when the marker is under src/); a folder with several marker
-# roots is split into those roots (BAOS has BCTC and CheckExcel); a folder with
+# roots is split into those roots (a multi-project workspace has BCTC and CheckExcel); a folder with
 # no marker but with *.Tests.ps1 is a PowerShell project. Vendor/binary folders
 # without any marker are ignored.
 Set-StrictMode -Version 1.0
+
+$pathFiltersPath = Join-Path (Split-Path -Parent $PSScriptRoot) '..\Helpers\PathFilters.psm1'
+if (Test-Path -LiteralPath $pathFiltersPath -PathType Leaf) {
+    Import-Module $pathFiltersPath -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
+}
 
 $testRunnerPath = Join-Path $PSScriptRoot 'TestRunner.psm1'
 if (Test-Path -LiteralPath $testRunnerPath -PathType Leaf) {
@@ -45,8 +50,7 @@ function Get-TestProjectCandidate {
     )
 
     $root = (Get-Item -LiteralPath $WorkspaceRoot).FullName
-    $excludeSegments = @('.git', 'node_modules', 'bin', 'obj', 'dist', 'build', 'coverage',
-        '.venv', 'venv', '__pycache__', '.pytest_cache') + $Exclude
+    $excludeSegments = @($Exclude)
     $candidates = @()
 
     foreach ($top in @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue)) {
@@ -64,6 +68,9 @@ function Get-TestProjectCandidate {
             if ($item.Depth -ge 3) { continue }
             foreach ($child in @(Get-ChildItem -LiteralPath $item.Path -Directory -ErrorAction SilentlyContinue)) {
                 if ($child.Name -in $excludeSegments) { continue }
+                if (Get-Command Test-IsSkippedPath -ErrorAction SilentlyContinue) {
+                    if (Test-IsSkippedPath -Path $child.FullName) { continue }
+                }
                 $queue.Enqueue([PSCustomObject]@{ Path = $child.FullName; Depth = ($item.Depth + 1) })
             }
         }
@@ -108,7 +115,18 @@ function Stop-TestProcessTree {
     if ($env:OS -eq 'Windows_NT') {
         & taskkill.exe /PID $ProcessId /T /F 2>$null | Out-Null
     } else {
+        # Kill the whole process tree on POSIX: children first, then the parent.
+        $childIds = @()
+        if (Get-Command pgrep -ErrorAction SilentlyContinue) {
+            $childIds = @(& pgrep -P $ProcessId 2>$null)
+        }
+        foreach ($cid in $childIds) {
+            if ($cid -match '^\d+$') { Stop-TestProcessTree -ProcessId ([int]$cid) }
+        }
         try { Stop-Process -Id $ProcessId -Force -ErrorAction SilentlyContinue } catch { }
+        if (Get-Command pkill -ErrorAction SilentlyContinue) {
+            & pkill -P $ProcessId 2>$null | Out-Null
+        }
     }
 }
 

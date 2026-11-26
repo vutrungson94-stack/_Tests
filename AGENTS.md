@@ -1,6 +1,6 @@
 # AGENTS.md — instructions for humans and AI assistants (`_Tests`)
 
-`_Tests/` is the shared test harness of the SonVuDev L5 toolchain. It runs the tests of
+`_Tests/` is the shared test harness of the L5 toolchain. It runs the tests of
 almost any target project (dotnet, node, python, go, rust, java, powershell) AND its own
 self-test gates. It is a **tool**, not an application — a defect here breaks every project
 that verifies through it, so the rules below are as strict as `_Build/AGENTS.md`'s.
@@ -64,9 +64,9 @@ Read this file before changing anything under this directory.
      `=== Exit code: 0 ===` and `[GTEST] enterprise hygiene: OK (within measured envelope)`.
    - **Do NOT run `gtest -Project .` against `_Build`.** Its suite is scope-isolated on
      purpose; one shared Pester session leaks module state and produces ~16 false failures.
-     Use `D:\HOC_TAP\backup\_Build\Tests\Run-CoreTests.ps1 -Scope All -StrictSkips`.
+     Use `<consumer>/_Build/Tests/Run-CoreTests.ps1 -Scope All -StrictSkips`.
 5. **Consumer check** — after changing this harness, re-run `gtest -Project` for **every**
-   known consumer (LamToanLop1 today) and re-sync it. The harness change is only "done"
+   known consumer (a consumer PowerShell project today) and re-sync it. The harness change is only "done"
    when all consumers still pass.
 6. **Sync**:
    ```powershell
@@ -236,7 +236,7 @@ Ratchet model:
 
 ## 7. Git and sync
 
-- gsync stages every change in the tree (per SonVuDev convention); secrets, certificates and
+- gsync stages every change in the tree (per repository convention); secrets, certificates and
   oversized files are blocked by `gsync.config.json`. Never bypass those lists to push;
   if they trip on something legitimate, ask before touching them.
 - Report gate output verbatim; a gate that cannot pass is reported, not hidden.
