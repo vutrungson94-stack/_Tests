@@ -16,7 +16,10 @@ function Invoke-GoHygiene {
         & $gofmt.Source -e $f.FullName 2>&1 | Out-Null
         if ($LASTEXITCODE -ne 0) { $bad++ }
     }
-    return [PSCustomObject]@{ Language='go'; Engine='go'; Status='OK'; Reason=''; Metrics=@{ Files=$files.Count; ParseErrors=$bad } }
+    if ($bad -eq 0) {
+        return [PSCustomObject]@{ Language='go'; Engine='go'; Status='OK'; Reason=''; Metrics=@{ Files=$files.Count; ParseErrors=0 } }
+    }
+    return [PSCustomObject]@{ Language='go'; Engine='go'; Status='FAIL'; Reason='gofmt reported parse errors'; Metrics=@{ Files=$files.Count; ParseErrors=$bad } }
 }
 
 function Invoke-RustHygiene {
@@ -25,7 +28,18 @@ function Invoke-RustHygiene {
     if (-not $cargo) {
         return [PSCustomObject]@{ Language='rust'; Engine='rust'; Status='SKIP'; Reason='cargo is not installed'; Metrics=$null }
     }
-    return [PSCustomObject]@{ Language='rust'; Engine='rust'; Status='SKIP'; Reason='cargo clippy requires a full build; not run by default'; Metrics=$null }
+    if (-not (Test-Path -LiteralPath (Join-Path $ProjectRoot 'Cargo.toml') -PathType Leaf)) {
+        return [PSCustomObject]@{ Language='rust'; Engine='rust'; Status='SKIP'; Reason='no Cargo.toml found'; Metrics=$null }
+    }
+    Push-Location -LiteralPath $ProjectRoot
+    try {
+        & $cargo.Source check --quiet 2>&1 | Out-Null
+        $exit = $LASTEXITCODE
+    } finally { Pop-Location }
+    if ($exit -eq 0) {
+        return [PSCustomObject]@{ Language='rust'; Engine='rust'; Status='OK'; Reason=''; Metrics=@{ CargoCheck='pass' } }
+    }
+    return [PSCustomObject]@{ Language='rust'; Engine='rust'; Status='FAIL'; Reason='cargo check reported errors'; Metrics=@{ CargoCheck='fail' } }
 }
 
 function Invoke-JavaHygiene {
