@@ -243,6 +243,18 @@ if ($SelfTest) {
         Write-Host "[SELFTEST] hygiene: FAILED - $($_.Exception.Message)" -ForegroundColor Red; $failures += 'hygiene'
     }
 
+    # Advisory: surface raise-only ratchet candidates (never fail the gate).
+    try {
+        $procMod = Join-Path $scriptRoot 'Helpers/ProcessMetrics.psm1'
+        if (Test-Path -LiteralPath $procMod -PathType Leaf) {
+            Import-Module $procMod -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
+            $ratchetCandidates = @(Find-ProcessRatchetCandidates -ToolRoot $scriptRoot)
+            if ($ratchetCandidates.Count -gt 0) {
+                Write-Host "[SELFTEST] ratchet: ADVISORY ($($ratchetCandidates.Count) candidate(s))" -ForegroundColor DarkYellow
+            }
+        }
+    } catch { }
+
     # ── Gate 4: the tool locale catalogs are in parity ────────────────────────
     $localeFail = 0
     if ($localeFail -eq 0) { Write-Host "[SELFTEST] locales: OK (no sibling catalogs to check)"; $ok++ }

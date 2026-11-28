@@ -38,7 +38,7 @@ function Invoke-HygieneCheck {
         'rust' { if (Get-Command Invoke-RustHygiene -ErrorAction SilentlyContinue) { return (Invoke-RustHygiene -ProjectRoot $ProjectRoot) } }
         'java' { if (Get-Command Invoke-JavaHygiene -ErrorAction SilentlyContinue) { return (Invoke-JavaHygiene -ProjectRoot $ProjectRoot) } }
     }
-    return [PSCustomObject]@{ Language=$Language; Engine=$engine; Status='OK'; Reason=''; Metrics=$null }
+    return [PSCustomObject]@{ Language=$Language; Engine=$engine; Status='SKIP'; Reason="hygiene engine '$engine' is not available"; Metrics=$null }
 }
 
 Export-ModuleMember -Function @('Get-HygieneEngine', 'Invoke-HygieneCheck')

@@ -34,7 +34,22 @@ function Invoke-JavaHygiene {
     if (-not $javac) {
         return [PSCustomObject]@{ Language='java'; Engine='java'; Status='SKIP'; Reason='javac is not installed'; Metrics=$null }
     }
-    return [PSCustomObject]@{ Language='java'; Engine='java'; Status='SKIP'; Reason='javac needs a classpath; not run by default'; Metrics=$null }
+    $files = @(Get-ChildItem -LiteralPath $ProjectRoot -Recurse -File -Filter *.java -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -notmatch '(^|[\\/])(target|build|node_modules)([\\/]|$)' })
+    if ($files.Count -eq 0) {
+        return [PSCustomObject]@{ Language='java'; Engine='java'; Status='SKIP'; Reason='no Java sources found'; Metrics=$null }
+    }
+    $outDir = Join-Path ([System.IO.Path]::GetTempPath()) ("gtest-javac-" + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+    $argFile = Join-Path $outDir 'sources.txt'
+    $files.FullName | Set-Content -LiteralPath $argFile -Encoding UTF8
+    & $javac.Source -d $outDir "@$argFile" 2>&1 | Out-Null
+    $exit = $LASTEXITCODE
+    Remove-Item -LiteralPath $outDir -Recurse -Force -ErrorAction SilentlyContinue
+    if ($exit -eq 0) {
+        return [PSCustomObject]@{ Language='java'; Engine='java'; Status='OK'; Reason=''; Metrics=@{ Files=$files.Count; CompileErrors=0 } }
+    }
+    return [PSCustomObject]@{ Language='java'; Engine='java'; Status='FAIL'; Reason='javac reported compile errors'; Metrics=@{ Files=$files.Count; CompileErrors=1 } }
 }
 
 Export-ModuleMember -Function @('Invoke-GoHygiene','Invoke-RustHygiene','Invoke-JavaHygiene')
