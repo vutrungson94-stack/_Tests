@@ -12,7 +12,7 @@ BeforeAll {
 Describe 'ProcessMetrics: Get-TestProcessMetrics' {
     It 'reports three hygiene classes for the harness root' {
         $m = Get-TestProcessMetrics -ToolRoot $script:PmTestsRoot
-        $m.ClassCount | Should -Be 3
+        $m.ClassCount | Should -Be 4
         $m.Classes.Class | Should -Contain 'orphanModules'
         $m.Classes.Class | Should -Contain 'duplicateFunctions'
         $m.Classes.Class | Should -Contain 'hardcodedPaths'

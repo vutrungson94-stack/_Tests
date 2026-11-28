@@ -107,7 +107,7 @@ Export-ModuleMember -Function Get-Thing
         $result = Invoke-EnterpriseProjectGate -ProjectRoot $root
         $result.Skipped | Should -BeFalse
         $result.Pass | Should -BeTrue
-        $result.Metrics.ClassCount | Should -Be 3
+        $result.Metrics.ClassCount | Should -Be 4
         $result.Reason | Should -Match 'within measured envelope'
     }
 
@@ -128,7 +128,7 @@ Export-ModuleMember -Function Get-Thing
         $result.Skipped | Should -BeTrue
         $result.Pass | Should -BeTrue
         $result.Reason | Should -Match 'no process-baseline.json'
-        $result.Metrics.ClassCount | Should -Be 3
+        $result.Metrics.ClassCount | Should -Be 4
     }
 
     It 'fails on a duplicate function beyond the envelope' {

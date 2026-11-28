@@ -53,7 +53,7 @@ BeforeAll {
 
 Describe 'Enterprise L5 regression - this repo' {
     It 'measures the three hygiene classes for this repo' {
-        @($script:Metrics.Classes).Count | Should -Be 3
+        @($script:Metrics.Classes).Count | Should -Be 4
         @($script:Metrics.Classes | ForEach-Object { $_.Class }) | Should -Contain 'orphanModules'
         @($script:Metrics.Classes | ForEach-Object { $_.Class }) | Should -Contain 'duplicateFunctions'
         @($script:Metrics.Classes | ForEach-Object { $_.Class }) | Should -Contain 'hardcodedPaths'

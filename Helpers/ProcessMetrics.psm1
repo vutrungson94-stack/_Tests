@@ -70,6 +70,53 @@ $files = @(Get-ChildItem -LiteralPath $ToolRoot -Recurse -File -Force -ErrorActi
         Metric = 'files constructing a path with a backslash separator'; Description = 'No hardcoded Windows path separators'
     })
 
+    # Class 4: dependencyGraph - local module imports must not form cycles.
+    $moduleNames = @($modules | ForEach-Object { $_.BaseName })
+    $nameSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($n in $moduleNames) { [void]$nameSet.Add($n) }
+    $adj = @{}
+    foreach ($m in $modules) { $adj[$m.BaseName] = [System.Collections.Generic.List[string]]::new() }
+    foreach ($m in $modules) {
+        $raw = Get-Content -LiteralPath $m.FullName -Raw -ErrorAction SilentlyContinue
+        if (-not $raw) { continue }
+        foreach ($mm in [regex]::Matches($raw, "Import-Module\s+(?:-Name\s+)?['""]?([A-Za-z0-9_.-]+)")) {
+            $dep = $mm.Groups[1].Value
+            if ($nameSet.Contains($dep) -and $dep -ne $m.BaseName) {
+                if (-not $adj[$m.BaseName].Contains($dep)) { [void]$adj[$m.BaseName].Add($dep) }
+            }
+        }
+    }
+    $color = [System.Collections.Generic.Dictionary[string,int]]::new() # 0=unvisited,1=visiting,2=done
+    foreach ($n in $moduleNames) { $color[$n] = 0 }
+    $inCycle = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $dfs = {
+        param($node, $path)
+        $color[$node] = 1
+        foreach ($dep in $adj[$node]) {
+            if ($color[$dep] -eq 0) { & $dfs $dep ($path + @($dep)) }
+            elseif ($color[$dep] -eq 1) {
+                # back edge -> cycle
+                $start = [Array]::IndexOf($path, $dep)
+                if ($start -ge 0) {
+                    foreach ($c in $path[$start..($path.Count-1)]) { [void]$inCycle.Add($c) }
+                    [void]$inCycle.Add($dep)
+                }
+            }
+        }
+        $color[$node] = 2
+    }
+    foreach ($n in $moduleNames) {
+        if ($color[$n] -eq 0) { & $dfs $n @($n) }
+    }
+    $cycleCount = $inCycle.Count
+    $totalMods = if ($modules.Count -gt 0) { $modules.Count } else { 1 }
+    $depAdoption = if ($modules.Count -eq 0) { 1.0 } else { (($modules.Count - $cycleCount) / $totalMods) }
+    [void]$classes.Add([PSCustomObject]@{
+        Class = 'dependencyGraph'; Adopted = ($modules.Count - $cycleCount); Total = $modules.Count
+        Adoption = $depAdoption; Offenders = @($inCycle)
+        Metric = 'local module imports must not form cycles'; Description = 'No circular module dependencies'
+    })
+
     $parity = @($classes | Where-Object { $_.Adoption -ge 1.0 }).Count
     return [PSCustomObject]@{
         ToolRoot = $ToolRoot; ClassCount = $classes.Count; ClassesAtParity = $parity
