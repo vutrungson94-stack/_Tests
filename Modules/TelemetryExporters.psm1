@@ -10,6 +10,15 @@
 # honoured and visible, not silently ignored.
 Set-StrictMode -Version 1.0
 
+# Import Telemetry.psm1 as the single source of truth for telemetry.enabled.
+# TelemetryExporters no longer re-reads telemetry.enabled; it delegates the
+# master switch to Telemetry.psm1.Get-GTestTelemetrySettings to avoid a
+# double-read of the same config key.
+$telemetryModulePath = Join-Path $PSScriptRoot 'Telemetry.psm1'
+if (Test-Path -LiteralPath $telemetryModulePath -PathType Leaf) {
+    Import-Module $telemetryModulePath -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
+}
+
 function Get-GTestExporterSettings {
     <#
     .SYNOPSIS
@@ -29,7 +38,9 @@ function Get-GTestExporterSettings {
             $cfg = Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
             if ($cfg.PSObject.Properties['telemetry'] -and $cfg.telemetry) {
                 $t = $cfg.telemetry
-                if ($null -ne $t.enabled) { $s.Enabled = [bool]$t.enabled }
+                # telemetry.enabled is the master switch, read once by
+                # Telemetry.psm1.Get-GTestTelemetrySettings. This module only
+                # reads per-exporter switches (prometheus.otel).
                 if ($t.PSObject.Properties['prometheus'] -and $t.prometheus) {
                     $p = $t.prometheus
                     if ($null -ne $p.enabled) { $s.Prometheus.Enabled = [bool]$p.enabled }
@@ -170,7 +181,9 @@ function Export-GTestTelemetry {
     )
 
     $settings = Get-GTestExporterSettings -Root $Root
-    if (-not $settings.Enabled) { return @() }
+    # Master switch: telemetry.enabled read once by Telemetry.psm1 (no double-read).
+    $teleSettings = Get-GTestTelemetrySettings -Root $Root
+    if (-not $teleSettings.Enabled) { return @() }
     if (-not $OutputDir) { $OutputDir = Join-Path $Root 'build-reports/telemetry' }
     if (-not (Test-Path -LiteralPath $OutputDir -PathType Container)) { $null = New-Item -ItemType Directory -Path $OutputDir -Force }
 
