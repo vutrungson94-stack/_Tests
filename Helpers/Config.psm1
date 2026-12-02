@@ -13,15 +13,15 @@ Set-StrictMode -Version 1.0
 # from either this list or ReservedKeys.
 $script:ConsumedKeys = @(
     'project.gitignorePatterns'          # gtest.ps1 (auto .gitignore append)
-    'supplyChain.enabled'                # TargetSupplyChain.psm1
-    'supplyChain.format'                 # TargetSupplyChain.psm1
-    'supplyChain.outputDir'              # TargetSupplyChain.psm1
-    'supplyChain.sbomName'               # TargetSupplyChain.psm1
-    'supplyChain.policy.enabled'         # TargetSupplyChain.psm1
-    'supplyChain.policy.allowList'       # TargetSupplyChain.psm1
-    'supplyChain.policy.denyList'        # TargetSupplyChain.psm1
-    'supplyChain.policy.enforcement'     # TargetSupplyChain.psm1
-    'supplyChain.provenance.enabled'     # TargetSupplyChain.psm1
+    'supplyChain.enabled'                # HarnessSupplyChain.psm1
+    'supplyChain.format'                 # HarnessSupplyChain.psm1
+    'supplyChain.outputDir'              # HarnessSupplyChain.psm1
+    'supplyChain.sbomName'               # HarnessSupplyChain.psm1
+    'supplyChain.policy.enabled'         # HarnessSupplyChain.psm1
+    'supplyChain.policy.allowList'       # HarnessSupplyChain.psm1
+    'supplyChain.policy.denyList'        # HarnessSupplyChain.psm1
+    'supplyChain.policy.enforcement'     # HarnessSupplyChain.psm1
+    'supplyChain.provenance.enabled'     # HarnessSupplyChain.psm1
     'plugins.enabled'                    # gtest.ps1 (plugin loader)
     'plugins.enabledPlugins'             # gtest.ps1 (plugin loader)
     'plugins.disabledPlugins'            # gtest.ps1 (plugin loader)

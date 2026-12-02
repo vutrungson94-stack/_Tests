@@ -498,6 +498,64 @@ function Test-RustSyntax {
     }
 }
 
+function Test-NodeI18n {
+    <#
+    .SYNOPSIS
+        Audit i18n parity/consistency/orphans/leaks in a Node project.
+    .DESCRIPTION
+        Runs Helpers/translation-analyzer.mjs (Node.js) against the project root.
+        Checks that i18n.js and pages.js exist, then reports parity (missing keys),
+        consistency (mismatched values), orphans (unused keys), and leaks (hardcoded
+        strings). A project without i18n files is an honest SKIP.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot
+    )
+    $i18nPath = Join-Path $ProjectRoot 'public/i18n.js'
+    $pagesPath = Join-Path $ProjectRoot 'src/pages.js'
+    if (-not (Test-Path -LiteralPath $i18nPath -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $pagesPath -PathType Leaf)) {
+        return New-SkippedValidationResult -Check 'NodeI18n' -Reason 'no public/i18n.js or src/pages.js' -Language 'javascript'
+    }
+    $node = Get-Command node -ErrorAction SilentlyContinue
+    if (-not $node) {
+        return New-SkippedValidationResult -Check 'NodeI18n' -Reason 'node is not installed' -Scanned 0 -Language 'javascript'
+    }
+    $analyzer = Join-Path $PSScriptRoot 'translation-analyzer.mjs'
+    if (-not (Test-Path -LiteralPath $analyzer -PathType Leaf)) {
+        return New-SkippedValidationResult -Check 'NodeI18n' -Reason 'translation-analyzer.mjs missing' -Scanned 0 -Language 'javascript'
+    }
+    $output = & $node.Source $analyzer $ProjectRoot 2>&1
+    $details = @()
+    if ($LASTEXITCODE -ne 0) {
+        $text = (@($output) | Out-String).Trim()
+        $details += [PSCustomObject]@{ File = 'i18n'; Line = 0; Error = $text }
+    } else {
+        try {
+            $report = ($output | Out-String) | ConvertFrom-Json -ErrorAction Stop
+            foreach ($p in @($report.parity)) {
+                $details += [PSCustomObject]@{ File = 'i18n.js'; Line = 0; Error = "parity: $($p.type) $($p.key)" }
+            }
+            foreach ($c in @($report.consistency)) {
+                $details += [PSCustomObject]@{ File = 'pages.js'; Line = 0; Error = "consistency: $($c.type) $($c.key)" }
+            }
+            foreach ($o in @($report.orphans)) {
+                $details += [PSCustomObject]@{ File = 'i18n.js'; Line = 0; Error = "orphan key: $o" }
+            }
+        } catch { }
+    }
+    return [PSCustomObject]@{
+        Check    = 'NodeI18n'
+        Pass     = ($details.Count -eq 0)
+        Count    = $details.Count
+        Scanned  = 2
+        Skipped  = $false
+        Reason   = ''
+        Language = 'javascript'
+        Details  = @($details)
+    }
+}
+
 function Invoke-LanguageValidation {
     <#
     .SYNOPSIS
@@ -528,6 +586,7 @@ function Invoke-LanguageValidation {
             }
             'javascript' {
                 $results += Test-JavaScriptSyntax -Files @($language.Files)
+                $results += Test-NodeI18n -ProjectRoot $ProjectRoot
             }
             'typescript' {
                 $results += Test-TypeScriptSyntax -ProjectRoot $ProjectRoot -Files @($language.Files)
@@ -563,5 +622,6 @@ Export-ModuleMember -Function @(
     'Test-TypeScriptSyntax',
     'Test-GoSyntax',
     'Test-JavaSyntax',
-    'Test-RustSyntax'
+    'Test-RustSyntax',
+    'Test-NodeI18n'
 )

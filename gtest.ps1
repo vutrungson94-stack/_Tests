@@ -342,8 +342,24 @@ if ($SelfTest) {
 
     # ── Gate 4: the tool locale catalogs are in parity ────────────────────────
     $localeFail = 0
-    if ($localeFail -eq 0) { Write-Host "[SELFTEST] locales: OK (no sibling catalogs to check)"; $ok++ }
-    else { Write-Host "[SELFTEST] locales: FAILED ($localeFail)" -ForegroundColor Red; $failures += 'locales' }
+    $localeModule = Join-Path $scriptRoot 'Modules/Locale.psm1'
+    $localesDir = Join-Path $scriptRoot 'Locales'
+    $localeFiles = @(Get-ChildItem -LiteralPath $localesDir -Filter '*.json' -File -ErrorAction SilentlyContinue)
+    if ($localeFiles.Count -eq 0) {
+        Write-Host "[SELFTEST] locales: OK (no locale catalogs to check)"; $ok++
+    } elseif (-not (Test-Path -LiteralPath $localeModule -PathType Leaf)) {
+        Write-Host "[SELFTEST] locales: FAILED (Locale.psm1 missing but Locales/ has $($localeFiles.Count) file(s))" -ForegroundColor Red; $failures += 'locales'
+    } else {
+        try {
+            Import-Module $localeModule -Force -Global -DisableNameChecking -ErrorAction Stop
+            foreach ($lf in $localeFiles) {
+                $null = Get-Content -LiteralPath $lf.FullName -Raw -Encoding UTF8 | ConvertFrom-Json -ErrorAction Stop
+            }
+            Write-Host "[SELFTEST] locales: OK ($($localeFiles.Count) catalog(s) parsed)"; $ok++
+        } catch {
+            Write-Host "[SELFTEST] locales: FAILED - $($_.Exception.Message)" -ForegroundColor Red; $failures += 'locales'
+        }
+    }
 
     # ── Gate 5: source validation actually validates ────────────────────────
     # The validation runner used to exclude the tree it was validating
@@ -592,6 +608,23 @@ if ($SupplyChain) {
             }
             if (-not $supplyChainResult.Passed) { $exitCode = 1 }
         }
+    }
+}
+
+# Harness SBOM: describe the _Tests platform's own dependency set (Pester, etc.)
+# so the supply-chain posture covers both the target AND the harness itself.
+if ($SupplyChain -and -not $NoReport) {
+    $harnessSbomModule = Join-Path $scriptRoot 'Modules/HarnessSupplyChain.psm1'
+    if (Test-Path -LiteralPath $harnessSbomModule -PathType Leaf) {
+        try {
+            Import-Module $harnessSbomModule -Force -Global -DisableNameChecking -ErrorAction Stop
+            $harnessSbomPath = Write-TestSbom -Root $scriptRoot -ToolName 'gtest'
+            Write-Host "[GTEST] harness-sbom: $harnessSbomPath"
+        } catch {
+            Write-Host "[GTEST] harness-sbom: SKIP ($($_.Exception.Message))" -ForegroundColor Yellow
+        }
+    } else {
+        Write-Host "[GTEST] harness-sbom: SKIP (HarnessSupplyChain.psm1 missing)"
     }
 }
 if ($Mutation) {
