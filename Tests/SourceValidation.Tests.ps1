@@ -27,6 +27,8 @@ Set-StrictMode -Version 1.0
 
 $hasPython = [bool](Get-Command python -ErrorAction SilentlyContinue)
 $hasNode = [bool](Get-Command node -ErrorAction SilentlyContinue)
+$hasJavac = [bool](Get-Command javac -ErrorAction SilentlyContinue)
+$hasCargo = [bool](Get-Command cargo -ErrorAction SilentlyContinue)
 
 # Probe Roslyn once at discovery time so the C# negative control is skipped
 # with a reason on hosts that cannot load it. The probe uses the same adapter
@@ -175,6 +177,55 @@ def add(a, b):
         $run = Invoke-ValidationChild -Root $project
         $run.ExitCode | Should -Be 1
         $run.Output | Should -Match 'CSharpSyntax'
+    }
+
+    It 'fails on a broken Java source when javac is available' -Skip:(-not $hasJavac) {
+        $project = Join-Path $script:tempRoot 'broken-java'
+        $null = New-Item -ItemType Directory -Path $project -Force
+        Set-Content -LiteralPath (Join-Path $project 'Broken.java') -Encoding UTF8 -Value 'class Broken { void M( }'
+        $run = Invoke-ValidationChild -Root $project
+        $run.ExitCode | Should -Be 1
+        $run.Output | Should -Match 'JavaSyntax'
+    }
+
+    It 'passes a clean Java source when javac is available' -Skip:(-not $hasJavac) {
+        $project = Join-Path $script:tempRoot 'clean-java'
+        $null = New-Item -ItemType Directory -Path $project -Force
+        Set-Content -LiteralPath (Join-Path $project 'Good.java') -Encoding UTF8 -Value 'class Good { }'
+        $run = Invoke-ValidationChild -Root $project
+        $run.ExitCode | Should -Be 0
+        $run.Output | Should -Match 'JavaSyntax'
+    }
+
+    It 'skips Java sources when a Gradle build file is present (honest, not a pass)' {
+        $project = Join-Path $script:tempRoot 'gradle-java'
+        $null = New-Item -ItemType Directory -Path $project -Force
+        Set-Content -LiteralPath (Join-Path $project 'build.gradle') -Encoding UTF8 -Value 'plugins { id "java" }'
+        Set-Content -LiteralPath (Join-Path $project 'Good.java') -Encoding UTF8 -Value 'class Good { }'
+        $run = Invoke-ValidationChild -Root $project
+        $run.ExitCode | Should -Be 0
+        $run.Output | Should -Match 'JavaSyntax'
+        $run.Output | Should -Match 'SKIP'
+    }
+
+    It 'skips Rust sources without a Cargo.toml (honest, not a pass)' -Skip:(-not $hasCargo) {
+        $project = Join-Path $script:tempRoot 'loose-rust'
+        $null = New-Item -ItemType Directory -Path $project -Force
+        Set-Content -LiteralPath (Join-Path $project 'lib.rs') -Encoding UTF8 -Value 'fn main() {}'
+        $run = Invoke-ValidationChild -Root $project
+        $run.ExitCode | Should -Be 0
+        $run.Output | Should -Match 'RustSyntax'
+        $run.Output | Should -Match 'SKIP'
+    }
+
+    It 'fails on a broken Rust source when cargo and Cargo.toml are available' -Skip:(-not $hasCargo) {
+        $project = Join-Path $script:tempRoot 'broken-rust'
+        $null = New-Item -ItemType Directory -Path $project -Force
+        Set-Content -LiteralPath (Join-Path $project 'Cargo.toml') -Encoding UTF8 -Value "[package]`nname = `"broken`"`nversion = `"0.1.0`"`n[lib]`npath = `"lib.rs`""
+        Set-Content -LiteralPath (Join-Path $project 'lib.rs') -Encoding UTF8 -Value 'fn broken( { }'
+        $run = Invoke-ValidationChild -Root $project
+        $run.ExitCode | Should -Be 1
+        $run.Output | Should -Match 'RustSyntax'
     }
 
     It 'does not count a skipped toolchain as a pass' -Skip:($hasPython -and $hasNode) {

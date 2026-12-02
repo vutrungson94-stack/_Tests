@@ -129,3 +129,41 @@ Describe 'Get-ProjectTestType (the inventory in backup)' {
         Get-ProjectTestType -ProjectDir $p | Should -Be 'powershell' -Because 'the scan must not treat vendored dependencies as the project'
     }
 }
+
+Describe 'Find-CoverageRatchetCandidates (coverage-baseline.json)' {
+    BeforeAll {
+        $modulePath = Join-Path (Split-Path -Parent $PSScriptRoot) 'Modules/TestRunner.psm1'
+        Import-Module $modulePath -Force -Global -DisableNameChecking -ErrorAction Stop
+        $script:covRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('gtest-covratchet-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        $null = New-Item -ItemType Directory -Path $script:covRoot -Force
+    }
+
+    AfterAll {
+        if (Test-Path -LiteralPath $script:covRoot) {
+            Remove-Item -LiteralPath $script:covRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    It 'returns no candidate when the project has no coverage-baseline.json' {
+        $p = Join-Path $script:covRoot 'no-baseline'
+        $null = New-Item -ItemType Directory -Path $p -Force
+        @(Find-CoverageRatchetCandidates -ProjectRoot $p -CurrentLineRate 0.9).Count | Should -Be 0
+    }
+
+    It 'suggests a raised floor when the measured rate beats the committed floor' {
+        $p = Join-Path $script:covRoot 'with-baseline'
+        $null = New-Item -ItemType Directory -Path $p -Force
+        Set-Content -LiteralPath (Join-Path $p 'coverage-baseline.json') -Encoding UTF8 -Value '{"minLineRate":0.55}'
+        $candidates = @(Find-CoverageRatchetCandidates -ProjectRoot $p -CurrentLineRate 0.82)
+        $candidates.Count | Should -Be 1
+        $candidates[0].SuggestedFloor | Should -Be 0.82
+    }
+
+    It 'returns no candidate when the measured rate is at or below the floor' {
+        $p = Join-Path $script:covRoot 'at-floor'
+        $null = New-Item -ItemType Directory -Path $p -Force
+        Set-Content -LiteralPath (Join-Path $p 'coverage-baseline.json') -Encoding UTF8 -Value '{"minLineRate":0.55}'
+        @(Find-CoverageRatchetCandidates -ProjectRoot $p -CurrentLineRate 0.55).Count | Should -Be 0
+        @(Find-CoverageRatchetCandidates -ProjectRoot $p -CurrentLineRate 0.40).Count | Should -Be 0
+    }
+}

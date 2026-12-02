@@ -17,22 +17,28 @@
   "security": {
     "description": "secret scanner applied to everything the harness touches",
     "type": "object",
-    "required": ["enabled", "blockOnMatch", "secretPatterns", "sensitivePatterns"],
+    "required": ["enabled", "blockOnMatch", "secretPatterns", "sensitivePatterns", "ignorePatterns", "ignoreFiles", "entropyCheck", "entropyThreshold", "entropyAllow"],
     "properties": {
       "enabled": { "type": "boolean" },
       "blockOnMatch": { "type": "boolean" },
       "secretPatterns": { "type": "array", "items": { "type": "string" } },
-      "sensitivePatterns": { "type": "array", "items": { "type": "string" } }
+      "sensitivePatterns": { "type": "array", "items": { "type": "string" } },
+      "ignorePatterns": { "type": "array", "items": { "type": "string" } },
+      "ignoreFiles": { "type": "array", "items": { "type": "string" } },
+      "entropyCheck": { "type": "boolean" },
+      "entropyThreshold": { "type": "number" },
+      "entropyAllow": { "type": "array", "items": { "type": "string" } }
     }
   },
 
   "telemetry": {
     "description": "opt-in metrics exporters; both start disabled",
     "type": "object",
-    "required": ["enabled", "anonymousOnly", "prometheus", "otel"],
+    "required": ["enabled", "anonymousOnly", "retentionDays", "prometheus", "otel"],
     "properties": {
       "enabled": { "type": "boolean" },
       "anonymousOnly": { "type": "boolean" },
+      "retentionDays": { "type": "integer" },
       "prometheus": { "type": "object" },
       "otel": { "type": "object" }
     }
@@ -68,11 +74,12 @@
   "plugins": {
     "description": "plugin SDK registrars allowed to load",
     "type": "object",
-    "required": ["enabled", "enabledPlugins", "disabledPlugins"],
+    "required": ["enabled", "enabledPlugins", "disabledPlugins", "minVersion"],
     "properties": {
       "enabled": { "type": "boolean" },
       "enabledPlugins": { "type": "array", "items": { "type": "string" } },
-      "disabledPlugins": { "type": "array", "items": { "type": "string" } }
+      "disabledPlugins": { "type": "array", "items": { "type": "string" } },
+      "minVersion": { "type": "string" }
     }
   }
 }

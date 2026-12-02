@@ -28,6 +28,8 @@ param(
     [switch]$NoReport,
     [switch]$Json,
     [switch]$Coverage,
+    [switch]$WriteCoverageRatchet,
+    [switch]$Force,
     [switch]$SupplyChain,
     [switch]$Mutation,
     [switch]$DetectFlakes,
@@ -51,20 +53,69 @@ param(
 Set-StrictMode -Version 1.0
 $scriptRoot = $PSScriptRoot
 
-# Plugin loader: auto-import custom adapter modules from Modules/Plugins/ and
-# from the project's own plugins/ folder (if any).
-$pluginDirs = @((Join-Path $scriptRoot 'Modules/Plugins'))
-if ($Project) {
-    $projPlugins = Join-Path $Project 'plugins'
-    if (Test-Path -LiteralPath $projPlugins -PathType Container) { $pluginDirs += $projPlugins }
-    $projPlugins2 = Join-Path $Project 'gtest-plugins'
-    if (Test-Path -LiteralPath $projPlugins2 -PathType Container) { $pluginDirs += $projPlugins2 }
+# Config is the single source of truth for plugin gating (plugins.enabled /
+# enabledPlugins / disabledPlugins). Load it before the plugin loader so the
+# loader can honour it. Helpers/Config.psm1 also backs the self-test config gate.
+$configModule = Join-Path $scriptRoot 'Helpers/Config.psm1'
+if (Test-Path -LiteralPath $configModule -PathType Leaf) {
+    Import-Module $configModule -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
 }
-foreach ($pd in $pluginDirs) {
-    if (-not (Test-Path -LiteralPath $pd -PathType Container)) { continue }
-    foreach ($plugin in @(Get-ChildItem -LiteralPath $pd -File -Filter '*.psm1' -ErrorAction SilentlyContinue)) {
-        try { Import-Module $plugin.FullName -Force -Global -DisableNameChecking -ErrorAction Stop; Write-Host "[GTEST] plugin loaded: $($plugin.Name)" } catch { Write-Host "[GTEST] plugin failed: $($plugin.Name): $($_.Exception.Message)" -ForegroundColor Yellow }
+$script:GTestConfig = $null
+if (Get-Command Get-GTestConfig -ErrorAction SilentlyContinue) {
+    $script:GTestConfig = Get-GTestConfig -Root $scriptRoot
+}
+
+# TestRunner owns Test-PluginVersion; import it early so the plugin loader can
+# enforce the version gate. The later -Force re-import is harmless.
+$testRunnerModule = Join-Path $scriptRoot 'Modules/TestRunner.psm1'
+if (Test-Path -LiteralPath $testRunnerModule -PathType Leaf) {
+    Import-Module $testRunnerModule -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
+}
+$minPluginVersion = '0.0.0'
+
+# Plugin loader: auto-import custom adapter modules from Modules/Plugins/ and
+# from the project's own plugins/ folder (if any). The plugins config section
+# gates loading: plugins.enabled=false disables all; enabledPlugins (when
+# non-empty) is an allow-list; disabledPlugins is a deny-list. Names are the
+# module file base name (e.g. ReferencePlugin.psm1 -> "ReferencePlugin").
+$pluginsEnabled = $true
+$enabledPlugins = @()
+$disabledPlugins = @()
+if ($script:GTestConfig -and $script:GTestConfig.PSObject.Properties['plugins']) {
+    $pluginsCfg = $script:GTestConfig.plugins
+    if ($null -ne $pluginsCfg.enabled) { $pluginsEnabled = [bool]$pluginsCfg.enabled }
+    if ($pluginsCfg.PSObject.Properties['enabledPlugins']) { $enabledPlugins = @($pluginsCfg.enabledPlugins) }
+    if ($pluginsCfg.PSObject.Properties['disabledPlugins']) { $disabledPlugins = @($pluginsCfg.disabledPlugins) }
+    if ($pluginsCfg.PSObject.Properties['minVersion']) { $minPluginVersion = [string]$pluginsCfg.minVersion }
+}
+$pluginDirs = @()
+if ($pluginsEnabled) {
+    $pluginDirs += (Join-Path $scriptRoot 'Modules/Plugins')
+    if ($Project) {
+        $projPlugins = Join-Path $Project 'plugins'
+        if (Test-Path -LiteralPath $projPlugins -PathType Container) { $pluginDirs += $projPlugins }
+        $projPlugins2 = Join-Path $Project 'gtest-plugins'
+        if (Test-Path -LiteralPath $projPlugins2 -PathType Container) { $pluginDirs += $projPlugins2 }
     }
+    foreach ($pd in $pluginDirs) {
+        if (-not (Test-Path -LiteralPath $pd -PathType Container)) { continue }
+        foreach ($plugin in @(Get-ChildItem -LiteralPath $pd -File -Filter '*.psm1' -ErrorAction SilentlyContinue)) {
+            $pluginName = [System.IO.Path]::GetFileNameWithoutExtension($plugin.Name)
+            if ($disabledPlugins -contains $pluginName) { Write-Host "[GTEST] plugin disabled: $($plugin.Name)"; continue }
+            if ($enabledPlugins.Count -gt 0 -and $enabledPlugins -notcontains $pluginName) { Write-Host "[GTEST] plugin not enabled: $($plugin.Name)"; continue }
+            # Version gate: a plugin.json next to the module declares name/version (semver).
+            $manifestPath = Join-Path $plugin.DirectoryName 'plugin.json'
+            if ((Test-Path -LiteralPath $manifestPath -PathType Leaf) -and (Get-Command Test-PluginVersion -ErrorAction SilentlyContinue)) {
+                if (-not (Test-PluginVersion -Path $manifestPath -MinVersion $minPluginVersion)) {
+                    Write-Host "[GTEST] plugin version too old: $($plugin.Name) (min $minPluginVersion)" -ForegroundColor Yellow
+                    continue
+                }
+            }
+            try { Import-Module $plugin.FullName -Force -Global -DisableNameChecking -ErrorAction Stop; Write-Host "[GTEST] plugin loaded: $($plugin.Name)" } catch { Write-Host "[GTEST] plugin failed: $($plugin.Name): $($_.Exception.Message)" -ForegroundColor Yellow }
+        }
+    }
+} else {
+    Write-Host "[GTEST] plugins disabled by config"
 }
 
 # Clear artifacts from a previous test run so stale outputs never leak into
@@ -96,6 +147,8 @@ if ($Help) {
     Write-Host "Reports: JSON + JUnit XML are written to <dir> (default: _Tests/TestResults)."
     Write-Host "         -NoReport disables files; -Json prints the normalized result as one JSON line."
     Write-Host "         -Coverage runs the project's coverage command when one exists and records it."
+    Write-Host "         -WriteCoverageRatchet (with -Coverage) raises coverage-baseline.json to the measured rate (raise-only)."
+    Write-Host "         -Force makes -WriteCoverageRatchet actually write (otherwise it is a dry-run diff)."
     Write-Host "         -SupplyChain writes an offline CycloneDX SBOM from the target's lockfile."
     Write-Host "         -Mutation runs the project mutation tool when installed; otherwise prints SKIP with the reason."
     exit 0
@@ -118,6 +171,16 @@ if ($Doctor) {
     $doctorModule = Join-Path $scriptRoot 'Modules/Doctor.psm1'
     Import-Module $doctorModule -Force -Global -DisableNameChecking -ErrorAction Stop
     Format-HarnessDoctor -Entries (Get-HarnessDoctor)
+    $pluginEntries = @(Get-PluginDoctorEntries -PluginDirs @((Join-Path $scriptRoot 'Modules/Plugins')))
+    if ($pluginEntries.Count -gt 0) {
+        Write-Host "  Plugins" -ForegroundColor Cyan
+        Write-Host "  =======" -ForegroundColor Cyan
+        foreach ($pe in $pluginEntries) {
+            $ver = if ($pe.Version) { " v$($pe.Version)" } else { '' }
+            Write-Host "  [v] $($pe.Name)$ver : $($pe.Note)" -ForegroundColor Green
+        }
+        Write-Host ""
+    }
     exit 0
 }
 
@@ -208,8 +271,30 @@ if ($SelfTest) {
                         $schemaOk = $false
                     }
                 }
+                # Deep schema: nested required keys (policy.*, prometheus.*, ...).
+                if ($schemaOk -and (Get-Command Test-GTestConfigSchema -ErrorAction SilentlyContinue)) {
+                    $deepSchema = Test-GTestConfigSchema -Config $cfgObj -Schema $schema
+                    if (-not $deepSchema.Passed) {
+                        $schemaOk = $false
+                        foreach ($e in $deepSchema.Errors) { Write-Host "  config schema: $e" -ForegroundColor Red }
+                    }
+                }
                 if (-not $schemaOk) { $failures += 'config' }
-                else { Write-Host "[SELFTEST] config: OK (JSON + schema)"; $ok++ }
+                else {
+                    # Consumption check (AGENTS.md §1): every config leaf key must
+                    # be read by code or explicitly reserved with a reason.
+                    $consumptionOk = $true
+                    if (Get-Command Test-GTestConfigConsumed -ErrorAction SilentlyContinue) {
+                        $consumption = Test-GTestConfigConsumed -Config $cfgObj
+                        if (-not $consumption.Passed) {
+                            $consumptionOk = $false
+                            foreach ($u in $consumption.Unconsumed) { Write-Host "  config key not consumed: $u" -ForegroundColor Red }
+                        }
+                        foreach ($r in $consumption.Reserved) { Write-Host "  config reserved: $($r.Key) ($($r.Reason))" -ForegroundColor DarkGray }
+                    }
+                    if ($consumptionOk) { Write-Host "[SELFTEST] config: OK (JSON + schema + consumed)"; $ok++ }
+                    else { Write-Host "[SELFTEST] config: FAILED (unconsumed key)" -ForegroundColor Red; $failures += 'config' }
+                }
             } else {
                 Write-Host "[SELFTEST] config: OK (JSON)"; $ok++
             }
@@ -425,11 +510,60 @@ $reportDir = ''
 if (-not $NoReport) {
     $reportDir = if ($ReportPath) { $ReportPath } else { Join-Path $scriptRoot 'TestResults' }
 }
+
+# Secret scan (security section): block the run on a secret match when configured.
+# Runs only in project mode; the self-test never reaches here.
+$secretModule = Join-Path $scriptRoot 'Helpers/SecretScanner.psm1'
+if (Test-Path -LiteralPath $secretModule -PathType Leaf) {
+    try {
+        Import-Module $secretModule -Force -Global -DisableNameChecking -ErrorAction Stop
+        $scanRoot = if ($Project) { $Project } else { (Get-Location).Path }
+        if (Test-Path -LiteralPath $scanRoot -PathType Container) {
+            $secretResult = Test-GTestSecretScanner -Root $scanRoot -ConfigRoot $scriptRoot
+            if ($secretResult.Skipped) {
+                Write-Host "[GTEST] secret-scan: SKIP ($($secretResult.Reason))"
+            } elseif ($secretResult.Findings.Count -gt 0) {
+                foreach ($f in $secretResult.Findings) { Write-Host ("[GTEST] secret-scan: {0}:{1} ({2})" -f $f.File, $f.Line, $f.Kind) -ForegroundColor Yellow }
+                if ($secretResult.Blocked) { Write-Host "[GTEST] secret-scan: BLOCKED" -ForegroundColor Red; exit 1 }
+                Write-Host "[GTEST] secret-scan: $($secretResult.Findings.Count) finding(s) (advisory)"
+            } else {
+                Write-Host "[GTEST] secret-scan: OK ($($secretResult.ScannedFiles) file(s))"
+            }
+        }
+    } catch { Write-Host "[GTEST] secret-scan: FAILED - $($_.Exception.Message)" -ForegroundColor Yellow }
+}
+
 try {
-    $exitCode = Start-GTest -Project $Project -Type $Type -NonInteractive:$NonInteractive -ReportPath $reportDir -NoReport:$NoReport -Coverage:$Coverage -Runtime:$Runtime
+    $exitCode = Start-GTest -Project $Project -Type $Type -NonInteractive:$NonInteractive -ReportPath $reportDir -NoReport:$NoReport -Coverage:$Coverage -WriteCoverageRatchet:$WriteCoverageRatchet -Force:$Force -Runtime:$Runtime
 } catch {
     Write-Host "FATAL: $($_.Exception.Message)" -ForegroundColor Red
     $exitCode = 1
+}
+
+# Anonymous telemetry (telemetry section): local JSON, no network.
+$telemetryModule = Join-Path $scriptRoot 'Modules/Telemetry.psm1'
+if (Test-Path -LiteralPath $telemetryModule -PathType Leaf) {
+    try {
+        Import-Module $telemetryModule -Force -Global -DisableNameChecking -ErrorAction Stop
+        $lastRun = Get-LastTestRunResult
+        if ($null -ne $lastRun) {
+            $telemetryPath = Write-GTestTelemetry -Root $scriptRoot -RunResult $lastRun
+            if ($telemetryPath) {
+                $recCount = 0
+                try { $recCount = @(Get-Content -LiteralPath $telemetryPath -Raw -Encoding UTF8 | ConvertFrom-Json).Count } catch { }
+                Write-Host "[GTEST] telemetry: $telemetryPath ($recCount record(s))"
+            }
+            # Offline Prometheus + OTLP exporters (telemetry.prometheus / telemetry.otel).
+            $exporterModule = Join-Path $scriptRoot 'Modules/TelemetryExporters.psm1'
+            if (Test-Path -LiteralPath $exporterModule -PathType Leaf) {
+                Import-Module $exporterModule -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue
+                if (Get-Command Export-GTestTelemetry -ErrorAction SilentlyContinue) {
+                    $exported = @(Export-GTestTelemetry -Root $scriptRoot -RunResult $lastRun)
+                    foreach ($ex in $exported) { Write-Host "[GTEST] telemetry-export: $ex" }
+                }
+            }
+        }
+    } catch { Write-Host "[GTEST] telemetry: FAILED - $($_.Exception.Message)" -ForegroundColor Yellow }
 }
 if ($SupplyChain) {
     $sbomModule = Join-Path $scriptRoot 'Modules/TargetSupplyChain.psm1'

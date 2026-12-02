@@ -242,4 +242,21 @@ Describe 'TestReport - JSON and JUnit writers' {
         $xml.testsuites.testsuite.failures | Should -Be '1'
         $xml.testsuites.testsuite.testcase.failure | Should -Not -BeNullOrEmpty
     }
+
+    It 'invokes registered custom report writers with the result and directory' {
+        $script:writerRan = $false
+        $writerName = 'demo-writer-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+        $null = Register-GTestReportWriter -Name $writerName -Writer {
+            param($r, $p)
+            $script:writerRan = $true
+            $outPath = Join-Path $p 'custom-report.txt'
+            "custom: $($r.Type) exit=$($r.ExitCode)" | Set-Content -LiteralPath $outPath -Encoding UTF8
+            return $outPath
+        }
+        $result = New-TestRunResult -Project (Join-Path $script:outDir 'writer-project') -Type 'node' -ExitCode 0
+        $written = @(Invoke-GTestReportWriters -Result $result -Directory $script:outDir)
+        $script:writerRan | Should -BeTrue
+        $written.Count | Should -BeGreaterThan 0
+        Test-Path -LiteralPath $written[0] -PathType Leaf | Should -BeTrue
+    }
 }

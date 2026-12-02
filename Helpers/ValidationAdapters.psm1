@@ -292,6 +292,212 @@ function Test-GoSyntax {
     }
 }
 
+function Test-JavaSyntax {
+    <#
+    .SYNOPSIS
+        Compile-check Java sources with `javac`.
+    .DESCRIPTION
+        javac is the authority on Java syntax: a file that does not compile has
+        a syntax or symbol error. The check writes no artifacts (output goes to a
+        temp directory that is removed). A host without javac is a SKIP with a
+        reason; it is never counted as a pass.
+    #>
+    param(
+        [Parameter(Mandatory)][string[]]$Files,
+        [string]$ProjectRoot = ''
+    )
+    $filesToCheck = @($Files)
+    if ($filesToCheck.Count -eq 0) {
+        return New-SkippedValidationResult -Check 'JavaSyntax' -Reason 'no Java sources' -Language 'java'
+    }
+    # A Maven/Gradle project resolves symbols through the build tool's classpath.
+    # Maven: dependency:build-classpath. Gradle: the conventional `printClasspath`
+    # task. A missing tool or task is an honest SKIP, never a fake pass.
+    $classpathArg = @()
+    if ($ProjectRoot) {
+        $gradle = @('build.gradle', 'build.gradle.kts') | Where-Object { Test-Path -LiteralPath (Join-Path $ProjectRoot $_) -PathType Leaf } | Select-Object -First 1
+        if ($gradle) {
+            $gradleCmd = Get-Command gradle -ErrorAction SilentlyContinue
+            if (-not $gradleCmd) {
+                return New-SkippedValidationResult -Check 'JavaSyntax' -Reason "build file $gradle present but gradle is not installed" -Scanned 0 -Language 'java'
+            }
+            $cpText = ''
+            Push-Location -LiteralPath $ProjectRoot
+            try { $cpText = (& $gradleCmd.Source -q printClasspath 2>&1 | Out-String).Trim() } finally { Pop-Location }
+            if (-not $cpText) {
+                # Fallback: some builds expose file paths only via the dependencies report.
+                $depOut = ''
+                Push-Location -LiteralPath $ProjectRoot
+                try { $depOut = (& $gradleCmd.Source -q dependencies --configuration runtimeClasspath 2>&1 | Out-String) } finally { Pop-Location }
+                $jarLines = @(($depOut -split "`r?`n") | Where-Object { $_ -match '\.jar\b' -and $_ -match '[\\/]' } | ForEach-Object { $_.Trim() })
+                if ($jarLines.Count -gt 0) { $cpText = ($jarLines -join [System.IO.Path]::PathSeparator) }
+            }
+            $cpLine = @(($cpText -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -Last 1)
+            if ($cpLine.Count -gt 0 -and $cpLine[0].Trim()) {
+                $classpathArg = @('-cp', $cpLine[0].Trim())
+            } else {
+                return New-SkippedValidationResult -Check 'JavaSyntax' -Reason "gradle has no 'printClasspath' task; javac needs the classpath" -Scanned 0 -Language 'java'
+            }
+        }
+        $pom = Join-Path $ProjectRoot 'pom.xml'
+        if (Test-Path -LiteralPath $pom -PathType Leaf) {
+            $mvn = Get-Command mvn -ErrorAction SilentlyContinue
+            if (-not $mvn) {
+                return New-SkippedValidationResult -Check 'JavaSyntax' -Reason 'pom.xml present but mvn is not installed' -Scanned 0 -Language 'java'
+            }
+            $cpFile = Join-Path ([System.IO.Path]::GetTempPath()) ("gtest-cp-" + [Guid]::NewGuid().ToString('N'))
+            Push-Location -LiteralPath $ProjectRoot
+            try { $null = & $mvn.Source -q dependency:build-classpath "-Dmdep.outputFile=$cpFile" 2>&1 } finally { Pop-Location }
+            $cpText = ''
+            if (Test-Path -LiteralPath $cpFile -PathType Leaf) { $cpText = (Get-Content -LiteralPath $cpFile -Raw).Trim() }
+            Remove-Item -LiteralPath $cpFile -Force -ErrorAction SilentlyContinue
+            if ($cpText) {
+                $classpathArg = @('-cp', $cpText)
+            } else {
+                return New-SkippedValidationResult -Check 'JavaSyntax' -Reason 'mvn could not resolve the dependency classpath' -Scanned 0 -Language 'java'
+            }
+        }
+    }
+    $javac = Get-Command javac -ErrorAction SilentlyContinue
+    if (-not $javac) {
+        return New-SkippedValidationResult -Check 'JavaSyntax' -Reason 'javac is not installed' -Scanned 0 -Language 'java'
+    }
+    if (-not (Test-ValidationTool -Path $javac.Source)) {
+        return New-SkippedValidationResult -Check 'JavaSyntax' -Reason 'javac is on PATH but is not runnable' -Scanned 0 -Language 'java'
+    }
+
+    $outDir = Join-Path ([System.IO.Path]::GetTempPath()) ("gtest-javac-" + [Guid]::NewGuid().ToString('N'))
+    $null = New-Item -ItemType Directory -Path $outDir -Force
+    $argFile = Join-Path $outDir 'sources.txt'
+    $filesToCheck | Set-Content -LiteralPath $argFile -Encoding UTF8
+
+    $details = @()
+    try {
+        $output = & $javac.Source -d $outDir -proc:none @classpathArg "@$argFile" 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            foreach ($line in @($output)) {
+                $text = [string]$line
+                if ($text -match '^(.*\.java):(\d+):\s*(?:error|warning):\s*(.*)$') {
+                    $details += [PSCustomObject]@{
+                        File  = $Matches[1]
+                        Line  = [int]$Matches[2]
+                        Error = $Matches[3].Trim()
+                    }
+                } elseif ($text.Trim()) {
+                    $details += [PSCustomObject]@{ File = 'javac'; Line = 0; Error = $text.Trim() }
+                }
+            }
+        }
+    } finally {
+        Remove-Item -LiteralPath $outDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    return [PSCustomObject]@{
+        Check    = 'JavaSyntax'
+        Pass     = ($details.Count -eq 0)
+        Count    = $details.Count
+        Scanned  = $filesToCheck.Count
+        Skipped  = $false
+        Reason   = ''
+        Language = 'java'
+        Details  = @($details)
+    }
+}
+
+function Test-RustSyntax {
+    <#
+    .SYNOPSIS
+        Check Rust sources with the project's own toolchain.
+    .DESCRIPTION
+        With a Cargo.toml the honest check is `cargo check` (it resolves the
+        crate graph). Without one, loose .rs files are checked best-effort with
+        `rustc --emit=metadata` per file; unresolved-crate errors are reported as
+        findings. A host with neither cargo nor rustc is SKIPPED. No case is ever
+        counted as a pass without a real check.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot,
+        [Parameter(Mandatory)][string[]]$Files
+    )
+    $filesToCheck = @($Files)
+    if ($filesToCheck.Count -eq 0) {
+        return New-SkippedValidationResult -Check 'RustSyntax' -Reason 'no Rust sources' -Language 'rust'
+    }
+
+    $hasCargoToml = Test-Path -LiteralPath (Join-Path $ProjectRoot 'Cargo.toml') -PathType Leaf
+
+    if (-not $hasCargoToml) {
+        # Loose files: best-effort rustc metadata emit (no crate graph).
+        $rustc = Get-Command rustc -ErrorAction SilentlyContinue
+        if (-not $rustc) {
+            return New-SkippedValidationResult -Check 'RustSyntax' -Reason 'no Cargo.toml and rustc is not installed' -Scanned 0 -Language 'rust'
+        }
+        $details = @()
+        $outDir = Join-Path ([System.IO.Path]::GetTempPath()) ("gtest-rustc-" + [Guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $outDir -Force
+        try {
+            foreach ($file in $filesToCheck) {
+                $outMeta = Join-Path $outDir ([System.IO.Path]::GetFileNameWithoutExtension($file.Name) + '.rmeta')
+                $output = & $rustc.Source --edition 2021 --crate-type lib --emit=metadata -o $outMeta $file.FullName 2>&1
+                if ($LASTEXITCODE -ne 0) {
+                    foreach ($line in @($output)) {
+                        $text = [string]$line
+                        if ($text -match '^(.*\.rs):(\d+):(\d+):\s*(?:error|warning):\s*(.*)$') {
+                            $details += [PSCustomObject]@{ File = $Matches[1]; Line = [int]$Matches[2]; Error = $Matches[4].Trim() }
+                        } elseif ($text.Trim()) {
+                            $details += [PSCustomObject]@{ File = $file.Name; Line = 0; Error = $text.Trim() }
+                        }
+                    }
+                }
+            }
+        } finally {
+            Remove-Item -LiteralPath $outDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        return [PSCustomObject]@{
+            Check = 'RustSyntax'; Pass = ($details.Count -eq 0); Count = $details.Count
+            Scanned = $filesToCheck.Count; Skipped = $false; Reason = ''; Language = 'rust'; Details = @($details)
+        }
+    }
+
+    $cargo = Get-Command cargo -ErrorAction SilentlyContinue
+    if (-not $cargo) {
+        return New-SkippedValidationResult -Check 'RustSyntax' -Reason 'cargo is not installed' -Scanned 0 -Language 'rust'
+    }
+
+    $details = @()
+    Push-Location -LiteralPath $ProjectRoot
+    try {
+        $output = & $cargo.Source check --quiet 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            foreach ($line in @($output)) {
+                $text = [string]$line
+                if ($text -match '^(.*\.rs):(\d+):(\d+):\s*(?:error|warning):\s*(.*)$') {
+                    $details += [PSCustomObject]@{
+                        File  = $Matches[1]
+                        Line  = [int]$Matches[2]
+                        Error = $Matches[4].Trim()
+                    }
+                } elseif ($text.Trim()) {
+                    $details += [PSCustomObject]@{ File = 'cargo'; Line = 0; Error = $text.Trim() }
+                }
+            }
+        }
+    } finally {
+        Pop-Location
+    }
+
+    return [PSCustomObject]@{
+        Check    = 'RustSyntax'
+        Pass     = ($details.Count -eq 0)
+        Count    = $details.Count
+        Scanned  = $filesToCheck.Count
+        Skipped  = $false
+        Reason   = ''
+        Language = 'rust'
+        Details  = @($details)
+    }
+}
+
 function Invoke-LanguageValidation {
     <#
     .SYNOPSIS
@@ -333,13 +539,15 @@ function Invoke-LanguageValidation {
                 $results += Test-GoSyntax -Files @($language.Files)
             }
             'rust' {
-                $results += New-SkippedValidationResult -Check 'RustSyntax' -Reason 'no Rust adapter yet (cargo check is project-scoped)' -Scanned 0 -Language 'rust'
+                $results += Test-RustSyntax -ProjectRoot $ProjectRoot -Files @($language.Files)
             }
             'java' {
-                $results += New-SkippedValidationResult -Check 'JavaSyntax' -Reason 'no Java adapter yet (javac needs a classpath)' -Scanned 0 -Language 'java'
+                $results += Test-JavaSyntax -ProjectRoot $ProjectRoot -Files @($language.Files)
             }
             'vb6' {
-                $results += New-SkippedValidationResult -Check 'Vb6Syntax' -Reason 'VB6/VBA sources need a VBA host' -Scanned 0 -Language 'vb6'
+                # VB6/VBA needs a Windows VBA host to load; there is no portable,
+                # cross-platform runner, so this is an honest SKIP (never a pass).
+                $results += New-SkippedValidationResult -Check 'Vb6Syntax' -Reason 'VB6/VBA sources need a Windows VBA host; no portable runner' -Scanned 0 -Language 'vb6'
             }
             default { }
         }
@@ -353,5 +561,7 @@ Export-ModuleMember -Function @(
     'Test-PythonSyntax',
     'Test-JavaScriptSyntax',
     'Test-TypeScriptSyntax',
-    'Test-GoSyntax'
+    'Test-GoSyntax',
+    'Test-JavaSyntax',
+    'Test-RustSyntax'
 )

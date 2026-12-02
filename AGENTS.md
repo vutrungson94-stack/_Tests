@@ -196,6 +196,25 @@ Ratchet model:
 - `Write-SubLog` is named-parameter only (`-Label -Value -Color`) — positional binding throws.
 - Enterprise tests pass test data through `BeforeAll`, never recompute inside `It`s.
 
+### Adding a new test file (checklist)
+
+All `Tests/*.Tests.ps1` share ONE Pester session (state leaks between files), and
+`run-suite.ps1` isolates per *tool folder*, not per file. When you add a test file:
+
+1. **No cross-file state assumptions.** Do not rely on a module/alias another file
+   imported. Import what you need in your own file-level `BeforeAll`.
+2. **Discovery vs execution split.** Compute any `-Skip` flag at script scope
+   (before the first `Describe`) and bind it through `-Skip` at discovery; never
+   branch inside an `It` on environment state.
+3. **Unique names.** Prefix fixtures/functions with the file's concern (e.g.
+   `New-CoverageFixture`) so a same-named helper in another file cannot collide in
+   the shared global namespace.
+4. **Negative control.** Every new gate needs a planted-violation test that makes it
+   red for the exact defect it claims to catch (§10.2). Positive-only tests are
+   documentation, not evidence.
+5. **Cleanup.** Remove temp roots in `AfterAll` so a leaked temp dir cannot affect the
+   next file in the same session.
+
 ## 6. Output contract (do not change without updating every consumer)
 
 - `[SELFTEST] parse|config|imports|hygiene|locales|validation|suite: OK` …

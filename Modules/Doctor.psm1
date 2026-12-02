@@ -118,4 +118,43 @@ function Format-HarnessDoctor {
     Write-Host ""
 }
 
-Export-ModuleMember -Function @('Get-HarnessDoctor', 'Format-HarnessDoctor')
+function Get-PluginDoctorEntries {
+    <#
+    .SYNOPSIS
+        List plugin modules and their contract capabilities (read-only).
+    .DESCRIPTION
+        Scans the given plugin directories (default Modules/Plugins) and reports
+        each module's capabilities via Get-PluginCapabilities when available.
+    #>
+    [CmdletBinding()]
+    param([string[]]$PluginDirs = @())
+
+    if (-not $PluginDirs -or $PluginDirs.Count -eq 0) {
+        $PluginDirs = @((Join-Path (Split-Path -Parent $PSScriptRoot) 'Modules/Plugins'))
+    }
+    $entries = @()
+    foreach ($dir in $PluginDirs) {
+        if (-not (Test-Path -LiteralPath $dir -PathType Container)) { continue }
+        foreach ($f in @(Get-ChildItem -LiteralPath $dir -File -Filter '*.psm1' -ErrorAction SilentlyContinue)) {
+            $caps = @()
+            if (Get-Command Get-PluginCapabilities -ErrorAction SilentlyContinue) {
+                try { $caps = @(Get-PluginCapabilities -Path $f.FullName) } catch { $caps = @() }
+            }
+            $version = ''
+            $manifestPath = Join-Path $f.DirectoryName 'plugin.json'
+            if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
+                try { $version = [string](Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json).version } catch { }
+            }
+            $entries += [PSCustomObject]@{
+                Name      = $f.BaseName
+                Available = $true
+                Version   = $version
+                Path      = $f.FullName
+                Note      = $(if ($caps.Count -gt 0) { "capabilities: $($caps -join ', ')" } else { 'no capabilities' })
+            }
+        }
+    }
+    return @($entries)
+}
+
+Export-ModuleMember -Function @('Get-HarnessDoctor', 'Format-HarnessDoctor', 'Get-PluginDoctorEntries')

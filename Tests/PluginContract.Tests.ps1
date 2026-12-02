@@ -42,3 +42,17 @@ Describe 'Test-PluginManifest' {
         Test-PluginManifest -Path $script:badDir | Should -BeFalse
     }
 }
+Describe 'Test-PluginVersion' {
+    It 'accepts a manifest at or above the minimum' {
+        Test-PluginVersion -Path (Join-Path $script:pluginDir 'plugin.json') -MinVersion '1.0.0' | Should -BeTrue
+    }
+    It 'rejects a manifest below the minimum' {
+        Test-PluginVersion -Path (Join-Path $script:pluginDir 'plugin.json') -MinVersion '2.0.0' | Should -BeFalse
+    }
+    It 'rejects a manifest with invalid semver' {
+        Test-PluginVersion -Path (Join-Path $script:badDir 'plugin.json') -MinVersion '1.0.0' | Should -BeFalse
+    }
+    It 'treats a missing manifest as no version constraint (compatible)' {
+        Test-PluginVersion -Path (Join-Path $script:tmpDir 'nope.json') -MinVersion '1.0.0' | Should -BeTrue
+    }
+}

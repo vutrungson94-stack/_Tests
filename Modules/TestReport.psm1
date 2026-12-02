@@ -524,6 +524,33 @@ function Get-GTestReportWriters {
     return @($script:GTestReportWriters)
 }
 
+function Invoke-GTestReportWriters {
+    <#
+    .SYNOPSIS
+        Run every registered custom report writer for one run result.
+    .DESCRIPTION
+        Writers are registered with Register-GTestReportWriter and receive
+        (Result, Directory). A writer that throws is reported and skipped; it
+        never fails the run. Returns the list of writer outputs (paths/strings)
+        so the caller can print them.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]$Result,
+        [Parameter(Mandatory)][string]$Directory
+    )
+    $written = @()
+    foreach ($w in @(Get-GTestReportWriters)) {
+        try {
+            $out = & $w.Writer $Result $Directory
+            if ($null -ne $out -and "$out".Trim()) { $written += [string]$out }
+        } catch {
+            Write-Host ("[GTEST] report-writer '{0}' failed: {1}" -f $w.Name, $_.Exception.Message) -ForegroundColor Yellow
+        }
+    }
+    return @($written)
+}
+
 Export-ModuleMember -Function @(
     'New-TestRunResult',
     'Get-TestCountsFromOutput',
@@ -543,5 +570,6 @@ Export-ModuleMember -Function @(
     'Invoke-CapturedCommand',
     'Write-TestRunReport',
     'Register-GTestReportWriter',
-    'Get-GTestReportWriters'
+    'Get-GTestReportWriters',
+    'Invoke-GTestReportWriters'
 )

@@ -32,4 +32,11 @@ Describe 'Harness doctor' {
         $output | Should -Match 'Harness Doctor'
         $output | Should -Match 'PowerShell'
     }
+
+    It 'lists plugin capabilities from Modules/Plugins' {
+        $pluginDir = Join-Path $script:harnessRoot 'Modules/Plugins'
+        $plugins = @(Get-PluginDoctorEntries -PluginDirs @($pluginDir))
+        $plugins.Count | Should -BeGreaterThan 0
+        $plugins[0].Note | Should -Match 'capabilit'
+    }
 }

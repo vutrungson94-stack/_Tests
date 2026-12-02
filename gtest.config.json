@@ -34,11 +34,17 @@
       "(?i)\\.env$",
       "(?i)\\.npmrc$",
       "(?i)\\.netrc$"
-    ]
+    ],
+    "ignorePatterns": [],
+    "ignoreFiles": [],
+    "entropyCheck": false,
+    "entropyThreshold": 4.5,
+    "entropyAllow": []
   },
   "telemetry": {
     "enabled": true,
     "anonymousOnly": true,
+    "retentionDays": 30,
     "prometheus": {
       "enabled": false,
       "port": 9091,
@@ -51,7 +57,8 @@
       "endpoint": "${env:OTEL_EXPORTER_OTLP_ENDPOINT}",
       "metricsPath": "/v1/metrics",
       "tracesPath": "/v1/traces",
-      "jsonDepth": 10
+      "jsonDepth": 10,
+      "export": false
     }
   },
   "supplyChain": {
@@ -72,6 +79,7 @@
   "plugins": {
     "enabled": true,
     "enabledPlugins": [],
-    "disabledPlugins": []
+    "disabledPlugins": [],
+    "minVersion": "0.0.0"
   }
 }

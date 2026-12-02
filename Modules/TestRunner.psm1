@@ -184,6 +184,37 @@ function Get-CoverageFloor {
     return $null
 }
 
+function Find-CoverageRatchetCandidates {
+    <#
+    .SYNOPSIS
+        Suggest raise-only ratchet updates for coverage-baseline.json.
+    .DESCRIPTION
+        Given a measured line rate (0..1) and the project's committed floor,
+        returns a candidate when the measured rate is strictly higher than the
+        floor. Suggestions are advisory; the floor is never raised to make a run
+        green (AGENTS.md §4). Mirrors Find-ProcessRatchetCandidates and
+        Find-ScriptRatchetCandidates so coverage ratchets the same way.
+    #>
+    [CmdletBinding()]
+    [OutputType([object[]])]
+    param(
+        [Parameter(Mandatory)][string]$ProjectRoot,
+        [Parameter(Mandatory)][double]$CurrentLineRate
+    )
+    $floor = Get-CoverageFloor -ProjectRoot $ProjectRoot
+    if ($null -eq $floor) { return @() }
+    if ($CurrentLineRate -gt $floor + 0.00001) {
+        return @([PSCustomObject]@{
+                Class          = 'lineRate'
+                Current        = $CurrentLineRate
+                Floor          = $floor
+                SuggestedFloor = [math]::Floor($CurrentLineRate * 10000) / 10000
+                Reason         = 'coverage improved'
+            })
+    }
+    return @()
+}
+
 function Invoke-ProjectTests {
     [CmdletBinding()]
     param(
@@ -193,6 +224,8 @@ function Invoke-ProjectTests {
         [string]$ReportPath = '',
         [switch]$NoReport,
         [switch]$Coverage,
+        [switch]$WriteCoverageRatchet,
+        [switch]$Force,
         [switch]$Runtime
     )
     if ([string]::IsNullOrWhiteSpace($ProjectDir)) { $ProjectDir = (Get-Location).Path }
@@ -743,6 +776,34 @@ function Invoke-ProjectTests {
                     $exitCode = 1
                 }
             }
+            # Advisory: suggest a raise-only floor when the measured rate beats it.
+            if (Get-Command Find-CoverageRatchetCandidates -ErrorAction SilentlyContinue) {
+                $covCandidates = @(Find-CoverageRatchetCandidates -ProjectRoot $ProjectDir -CurrentLineRate ([double]$coverageInfo.LineRate))
+                foreach ($cc in $covCandidates) {
+                    Write-Host ("[GTEST] coverage ratchet: {0} {1:P1} -> {2:P1}" -f $cc.Class, [double]$cc.Floor, [double]$cc.SuggestedFloor) -ForegroundColor DarkYellow
+                }
+                # Raise-only write: only ever raises the floor to the measured rate.
+                # Dry-run by default (prints the diff); -Force performs the write.
+                if ($WriteCoverageRatchet -and $covCandidates.Count -gt 0) {
+                    $baselinePath = Join-Path $ProjectDir 'coverage-baseline.json'
+                    $oldFloor = Get-CoverageFloor -ProjectRoot $ProjectDir
+                    $oldText = if ($null -ne $oldFloor) { ("{0:P1}" -f [double]$oldFloor) } else { '(none)' }
+                    $newText = ("{0:P1}" -f [double]$covCandidates[0].SuggestedFloor)
+                    if (-not $Force) {
+                        Write-Host ("[GTEST] coverage ratchet (dry-run): baseline {0} -> {1}; pass -Force to write" -f $oldText, $newText) -ForegroundColor DarkYellow
+                    } else {
+                        Write-Host ("[GTEST] coverage ratchet: baseline {0} -> {1}" -f $oldText, $newText) -ForegroundColor DarkYellow
+                        try {
+                            $payload = [ordered]@{ minLineRate = [double]$covCandidates[0].SuggestedFloor }
+                            $json = $payload | ConvertTo-Json
+                            [System.IO.File]::WriteAllText($baselinePath, $json, [System.Text.UTF8Encoding]::new($false))
+                            Write-Host ("[GTEST] coverage ratchet: wrote {0} (minLineRate {1:P1})" -f $baselinePath, [double]$covCandidates[0].SuggestedFloor) -ForegroundColor DarkYellow
+                        } catch {
+                            Write-Host ("[GTEST] coverage ratchet: write failed - {0}" -f $_.Exception.Message) -ForegroundColor Yellow
+                        }
+                    }
+                }
+            }
         }
         $runResult = New-TestRunResult -Project $ProjectDir -Type $Type -Command $commandText `
             -ExitCode $exitCode -Output $capturedOutput -DurationSeconds $durationSeconds `
@@ -765,6 +826,11 @@ function Invoke-ProjectTests {
             try {
                 $reportPaths = Write-TestRunReport -Result $runResult -Directory $ReportPath
                 Write-Host ("[GTEST] report: {0}" -f $reportPaths.JsonPath)
+                # Custom report writers registered via Register-GTestReportWriter.
+                if (Get-Command Invoke-GTestReportWriters -ErrorAction SilentlyContinue) {
+                    $extraReports = @(Invoke-GTestReportWriters -Result $runResult -Directory $ReportPath)
+                    foreach ($extra in $extraReports) { Write-Host ("[GTEST] report-writer: {0}" -f $extra) }
+                }
             } catch {
                 Write-Host ("[GTEST] report: FAILED - {0}" -f $_.Exception.Message) -ForegroundColor Yellow
             }
@@ -790,13 +856,15 @@ function Start-GTest {
         [string]$ReportPath = '',
         [switch]$NoReport,
         [switch]$Coverage,
+        [switch]$WriteCoverageRatchet,
+        [switch]$Force,
         [switch]$Runtime
     )
     $exitCode = 0
     try {
         $proj = $Project
         if ([string]::IsNullOrWhiteSpace($proj)) { $proj = (Get-Location).Path }
-        $exitCode = Invoke-ProjectTests -ProjectDir $proj -Type $Type -NonInteractive:$NonInteractive -ReportPath $ReportPath -NoReport:$NoReport -Coverage:$Coverage -Runtime:$Runtime
+        $exitCode = Invoke-ProjectTests -ProjectDir $proj -Type $Type -NonInteractive:$NonInteractive -ReportPath $ReportPath -NoReport:$NoReport -Coverage:$Coverage -WriteCoverageRatchet:$WriteCoverageRatchet -Force:$Force -Runtime:$Runtime
     } catch {
         Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red
         $exitCode = 1
@@ -950,4 +1018,4 @@ function Test-PluginVersion {
     } catch { return $false }
 }
 
-Export-ModuleMember -Function @('Get-ProjectTestType', 'Invoke-ProjectTests', 'Start-GTest', 'Test-ToolReady', 'Get-LastTestRunResult', 'Test-GTestPlugin', 'Test-PluginManifest', 'Register-GTestLanguage', 'Get-GTestSupportedLanguages', 'Test-PluginCapability', 'Get-PluginCapabilities', 'Test-PluginVersion')
+Export-ModuleMember -Function @('Get-ProjectTestType', 'Invoke-ProjectTests', 'Start-GTest', 'Test-ToolReady', 'Get-LastTestRunResult', 'Test-GTestPlugin', 'Test-PluginManifest', 'Register-GTestLanguage', 'Get-GTestSupportedLanguages', 'Test-PluginCapability', 'Get-PluginCapabilities', 'Test-PluginVersion', 'Get-CoverageFloor', 'Find-CoverageRatchetCandidates')
