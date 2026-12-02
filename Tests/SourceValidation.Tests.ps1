@@ -197,7 +197,7 @@ def add(a, b):
         $run.Output | Should -Match 'JavaSyntax'
     }
 
-    It 'skips Java sources when a Gradle build file is present (honest, not a pass)' {
+    It 'skips Java sources when a Gradle build file is present (honest, not a pass)' -Skip:(Get-Command gradle -ErrorAction SilentlyContinue) {
         $project = Join-Path $script:tempRoot 'gradle-java'
         $null = New-Item -ItemType Directory -Path $project -Force
         Set-Content -LiteralPath (Join-Path $project 'build.gradle') -Encoding UTF8 -Value 'plugins { id "java" }'
@@ -208,7 +208,7 @@ def add(a, b):
         $run.Output | Should -Match 'SKIP'
     }
 
-    It 'skips Rust sources without a Cargo.toml (honest, not a pass)' -Skip:(-not $hasCargo) {
+    It 'skips Rust sources without a Cargo.toml (honest, not a pass)' -Skip:(-not $hasCargo -or (Get-Command rustc -ErrorAction SilentlyContinue)) {
         $project = Join-Path $script:tempRoot 'loose-rust'
         $null = New-Item -ItemType Directory -Path $project -Force
         Set-Content -LiteralPath (Join-Path $project 'lib.rs') -Encoding UTF8 -Value 'fn main() {}'
