@@ -12,7 +12,9 @@ Set-StrictMode -Version 1.0
 
 $script:SecretSkipDirs = @('.git', 'node_modules', 'bin', 'obj', 'dist', 'build', 'publish-output',
     'build-output', 'build-reports', 'TestResults', 'logs', '.vs', '.idea', '.vscode',
-    '__pycache__', '.pytest_cache', 'coverage')
+    '__pycache__', '.pytest_cache', 'coverage',
+    # Runtime snapshot artifacts (gitignored copies of the tree); never a secret source.
+    '.sync_snapshots', '.sync_snapshots_test')
 
 function Get-GTestSecuritySettings {
     <#

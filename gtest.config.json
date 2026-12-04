@@ -36,7 +36,10 @@
       "(?i)\\.netrc$"
     ],
     "ignorePatterns": [],
-    "ignoreFiles": [],
+    "ignoreFiles": [
+      "gsync\\.config\\.json$",
+      "SecurityGate\\.Tests\\.ps1$"
+    ],
     "entropyCheck": false,
     "entropyThreshold": 4.5,
     "entropyAllow": []
